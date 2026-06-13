@@ -124,6 +124,7 @@ class OpenHABWebViewModel: ObservableObject {
 
     init() {
         webView = WKWebView(frame: .zero)
+        webView.allowsBackForwardNavigationGestures = true
         bridge.webView = webView
         bridge.onEvent = { [weak self] event in self?.handleBridgeEvent(event) }
         bridge.credentials = { [weak self] in self?.proxyCredentials() }
@@ -431,6 +432,7 @@ class OpenHABWebViewModel: ObservableObject {
 
         let newWebView = WKWebView(frame: .zero, configuration: config)
         WebTypingActivity.addHandler(to: config.userContentController)
+        newWebView.allowsBackForwardNavigationGestures = true
         // The Coordinator hooks up the messages these scripts send back.
         installUserScripts(on: newWebView, restore: nil)
         newWebView.scrollView.bounces = false
