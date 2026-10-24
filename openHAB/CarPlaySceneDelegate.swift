@@ -25,6 +25,12 @@ enum StreamOutcome {
     case idle
 }
 
+enum CarPlayLayout {
+    case list
+    case groupedList
+    case tabBar
+}
+
 struct BuiltSections {
     let sections: [CPListSection]
     /// Includes headers, so a renamed frame counts as a change.
@@ -93,9 +99,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Keeps the group widgets live; the main stream follows the selected group's page.
     let rootEventStream = SitemapEventStream()
     var rootStreamTask: Task<Void, Never>?
+    var rootStreamTarget: String?
     var sessionConfiguration: CPSessionConfiguration?
     var currentListTemplate: CPListTemplate?
     var activeGroupId: String?
+    var currentLayout: CarPlayLayout?
     /// Updated in place; reassigning redraws the list.
     var headerButtons: [String: CPGridButton] = [:]
     var headerButtonTitles: [String: String] = [:]
@@ -164,25 +172,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         pendingIconURLs.removeAll()
         rootStreamTask?.cancel()
         rootStreamTask = nil
+        rootStreamTarget = nil
         Task { await sitemapEventStream.stop() }
         Task { [rootEventStream] in await rootEventStream.stop() }
         self.interfaceController = nil
-        currentListTemplate = nil
-        currentTabBarTemplate = nil
-        groupTemplates.removeAll()
-        currentGroupIds.removeAll()
-        renderedKeysByGroup.removeAll()
+        resetRenderState()
         activeGroupId = nil
-        headerButtons.removeAll()
-        headerButtonTitles.removeAll()
-        headerButtonImages.removeAll()
-        headerButtonIds.removeAll()
         subscribedPageId = nil
-        renderedItems.removeAll()
-        renderedItemKeys.removeAll()
-        renderedImageKeys.removeAll()
-        lastRenderFingerprint = nil
-        detailTemplate = nil
         currentPage = nil
         currentService = nil
         currentConnection = nil
@@ -192,6 +188,40 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         activeIconKeys.removeAll()
         sessionConfiguration = nil
         Logger.carPlay.info("CarPlay scene disconnected")
+    }
+
+    /// Forgets every on-screen template, so the next render builds a fresh root.
+    func resetRenderState() {
+        currentLayout = nil
+        currentListTemplate = nil
+        currentTabBarTemplate = nil
+        groupTemplates.removeAll()
+        currentGroupIds.removeAll()
+        renderedKeysByGroup.removeAll()
+        headerButtons.removeAll()
+        headerButtonTitles.removeAll()
+        headerButtonImages.removeAll()
+        headerButtonIds.removeAll()
+        renderedItems.removeAll()
+        renderedItemKeys.removeAll()
+        renderedImageKeys.removeAll()
+        lastRenderFingerprint = nil
+        detailTemplate = nil
+    }
+
+    @MainActor
+    func switchSitemap() {
+        refreshTask?.cancel()
+        refreshTask = nil
+        rootStreamTask?.cancel()
+        rootStreamTask = nil
+        rootStreamTarget = nil
+        resetRenderState()
+        activeGroupId = nil
+        subscribedPageId = nil
+        currentPage = nil
+        currentSitemapName = ""
+        startStreaming()
     }
 
     // MARK: - Streaming
@@ -231,8 +261,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 let newSitemap = prefs.sitemapForCarPlay
                 guard newSitemap != lastSitemap else { continue }
                 lastSitemap = newSitemap
-                // Sitemap selection changed — full restart needed (different page/subscription).
-                await MainActor.run { self?.startStreaming() }
+                await MainActor.run { self?.switchSitemap() }
             }
         }
     }
@@ -406,12 +435,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             Logger.carPlay.info("CarPlay root SSE no longer needed, closing")
             rootStreamTask?.cancel()
             rootStreamTask = nil
+            rootStreamTarget = nil
             Task { [rootEventStream] in await rootEventStream.stop() }
             return
         }
 
-        guard rootStreamTask == nil, let connection = currentConnection else { return }
         let pageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
+        let target = "\(sitemapName)/\(pageId)"
+        guard rootStreamTask == nil || rootStreamTarget != target,
+              let connection = currentConnection else { return }
+        // No stop(): the new stream(sitemap:pageId:) call retargets the old one.
+        rootStreamTask?.cancel()
+        rootStreamTarget = target
         rootStreamTask = Task { @MainActor [weak self] in
             await self?.runRootSSE(sitemapName: sitemapName, pageId: pageId, connection: connection)
         }
@@ -498,7 +533,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func refreshPage(sitemapName: String) async {
         guard let service = currentService else { return }
         do {
-            guard let page = try await fetchPage(sitemapName: sitemapName, service: service) else { return }
+            guard let page = try await fetchPage(sitemapName: sitemapName, service: service),
+                  !Task.isCancelled, sitemapName == currentSitemapName else { return }
             currentPage = page
             updateTemplate(page: page, service: service)
         } catch {
