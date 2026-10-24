@@ -65,17 +65,35 @@ struct CarPlaySitemapStructureTests {
                 label: String,
                 type: OpenHABWidget.WidgetType,
                 item: OpenHABItem?,
+                icon: String = "text",
+                linkedPage: OpenHABPage? = nil,
                 children: [OpenHABWidget] = []) -> OpenHABWidget {
         OpenHABWidget(
-            widgetId: id, label: label, icon: "text", type: type,
+            widgetId: id, label: label, icon: icon, type: type,
             url: nil, period: nil, minValue: nil, maxValue: nil, step: nil,
             refresh: nil, height: nil, isLeaf: nil, iconColor: nil,
             labelColor: nil, valueColor: nil, service: nil, state: nil,
             text: nil, legend: nil, inputHint: nil, encoding: nil,
-            item: item, linkedPage: nil, mappings: [], widgets: children,
+            item: item, linkedPage: linkedPage, mappings: [], widgets: children,
             visibility: true, switchSupport: nil, forceAsItem: nil,
             labelSource: .sitemapDefinition, releaseOnly: nil
         )
+    }
+
+    /// A `Text` widget linking to a page with one switch.
+    func groupWidget(id: String, icon: String) -> OpenHABWidget {
+        let linked = OpenHABPage(
+            pageId: id, title: id, link: "", leaf: true,
+            widgets: [switchWidget(id: "\(id)_0", label: "Switch")], icon: ""
+        )
+        return widget(id: id, label: id, type: .text, item: nil, icon: icon, linkedPage: linked)
+    }
+
+    func service() throws -> OpenAPIService {
+        try OpenAPIService(connectionConfiguration: ConnectionConfiguration(
+            url: "https://example.invalid", username: "", password: "",
+            supportsNotifications: false, priority: 0
+        ))
     }
 
     // MARK: - Frames
@@ -233,5 +251,40 @@ struct CarPlaySitemapStructureTests {
             let quantised = CarPlaySceneDelegate.quantisedIconState(numberWidget(id: "1_0", state: state))
             #expect(quantised == expected, "\(state) should quantise to \(expected), got \(quantised ?? "nil")")
         }
+    }
+
+    // MARK: - Layout switching
+
+    @Test
+    func droppingAllGroupsClearsHeaderButtonsAndSubscription() throws {
+        let service = try service()
+        defer { delegate.streamTask?.cancel() }
+        delegate.updateTemplate(page: page(widgets: [groupWidget(id: "g1", icon: "light")]), service: service)
+        delegate.updateTemplate(page: page(widgets: [switchWidget(id: "s", label: "S")]), service: service)
+
+        #expect(delegate.currentLayout == .list)
+        #expect(delegate.headerButtonIds.isEmpty)
+        if #available(iOS 26.0, *) {
+            #expect(delegate.currentListTemplate?.headerGridButtons?.isEmpty ?? true)
+        }
+        #expect(delegate.subscribedPageId == nil)
+    }
+
+    @Test
+    func returningFromTabBarRestoresHeaderButtons() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let service = try service()
+        defer { delegate.streamTask?.cancel() }
+        let withIcons = page(widgets: [groupWidget(id: "g1", icon: "light"), groupWidget(id: "g2", icon: "light")])
+        let withoutIcons = page(widgets: [groupWidget(id: "g1", icon: "none"), groupWidget(id: "g2", icon: "none")])
+
+        delegate.updateTemplate(page: withIcons, service: service)
+        delegate.updateTemplate(page: withoutIcons, service: service)
+        #expect(delegate.currentLayout == .tabBar)
+
+        delegate.updateTemplate(page: withIcons, service: service)
+        #expect(delegate.currentLayout == .groupedList)
+        #expect(delegate.currentTabBarTemplate == nil)
+        #expect(delegate.currentListTemplate?.headerGridButtons?.count == 2)
     }
 }

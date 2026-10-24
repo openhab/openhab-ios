@@ -147,13 +147,17 @@ extension CarPlaySceneDelegate {
 
     /// Fetches what isn't cached, then re-renders.
     @MainActor
-    func fetchRemoteIcons(for widgets: [OpenHABWidget], page: OpenHABPage, service: OpenAPIService) {
+    func fetchRemoteIcons(for widgets: [OpenHABWidget],
+                          groupIds: Set<String>,
+                          page: OpenHABPage,
+                          service: OpenAPIService) {
         guard let connection = currentConnection else { return }
 
         var wanted: Set<String> = []
         var urls: Set<URL> = []
         for widget in widgets {
-            let isGroup = widget.linkedPage != nil
+            // Group buttons use the state-free URL, rows the state one.
+            let isGroup = groupIds.contains(widget.widgetId)
             guard let url = iconURL(name: widget.icon, widget: widget, includeState: !isGroup) else { continue }
             let key = url.absoluteString
             wanted.insert(key)

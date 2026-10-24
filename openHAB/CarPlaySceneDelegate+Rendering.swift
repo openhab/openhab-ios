@@ -28,49 +28,57 @@ extension CarPlaySceneDelegate {
             .filter { !$0.widgets.isEmpty }
 
         guard !groups.isEmpty || !rootSections.isEmpty else {
-            currentListTemplate = nil
-            currentTabBarTemplate = nil
-            groupTemplates.removeAll()
-            currentGroupIds.removeAll()
+            resetRenderState()
             activeGroupId = nil
-            headerButtons.removeAll()
-            headerButtonTitles.removeAll()
-            headerButtonImages.removeAll()
-            headerButtonIds.removeAll()
-            renderedItems.removeAll()
-            renderedItemKeys.removeAll()
-            renderedImageKeys.removeAll()
-            lastRenderFingerprint = nil
-            detailTemplate = nil
             interfaceController?.setRootTemplate(placeholderTemplate(), animated: false, completion: nil)
             return
         }
 
         // No font control on the nav bar, and CarPlay already names the app.
         let title = page.title.isEmpty ? "openHAB" : page.title
-
-        if groups.isEmpty {
-            renderList(title: title, sections: rootSections, service: service)
+        let all = groups.isEmpty || rootSections.isEmpty
+            ? groups
+            : [SitemapGroup(
+                id: Self.defaultGroupId,
+                title: String(localized: "carplay_default_group"),
+                name: String(localized: "carplay_default_group"),
+                source: nil,
+                sections: rootSections
+            )] + groups
+        let layout: CarPlayLayout = if groups.isEmpty {
+            .list
+        } else if #available(iOS 26.0, *), anyGroupHasIcon(all) {
+            .groupedList
         } else {
-            let all = rootSections.isEmpty
-                ? groups
-                : [SitemapGroup(
-                    id: Self.defaultGroupId,
-                    title: String(localized: "carplay_default_group"),
-                    name: String(localized: "carplay_default_group"),
-                    source: nil,
-                    sections: rootSections
-                )] + groups
-            if #available(iOS 26.0, *), anyGroupHasIcon(all) {
+            .tabBar
+        }
+        // Each layout keeps its own template state; reusing it across layouts leaves stale buttons.
+        if layout != currentLayout {
+            resetRenderState()
+            currentLayout = layout
+        }
+
+        switch layout {
+        case .list:
+            activeGroupId = nil
+            repointSubscription(to: Self.defaultGroupId)
+            renderList(title: title, sections: rootSections, service: service)
+        case .groupedList:
+            if #available(iOS 26.0, *) {
                 renderGroupedList(title: title, groups: all, service: service)
-            } else {
-                renderTabBar(groups: all, service: service)
             }
+        case .tabBar:
+            renderTabBar(groups: all, service: service)
         }
 
         refreshDetailTemplate()
         syncRootStream(groups: groups)
-        fetchRemoteIcons(for: candidates + groups.flatMap(\.widgets), page: page, service: service)
+        fetchRemoteIcons(
+            for: candidates + groups.flatMap(\.widgets),
+            groupIds: promoted,
+            page: page,
+            service: service
+        )
     }
 
     /// One section per frame, plus unheaded runs for widgets outside any.
@@ -237,7 +245,12 @@ extension CarPlaySceneDelegate {
         guard id != activeGroupId else { return }
         activeGroupId = id
         Logger.carPlay.info("CarPlay group selected: \(id)")
-        repointSubscription(to: id)
+        // The page already holds every group's rows, so draw them now.
+        if let page = currentPage, let service = currentService {
+            updateTemplate(page: page, service: service)
+        } else {
+            repointSubscription(to: id)
+        }
     }
 
     /// Fallback when no group has an icon, or before iOS 26.
