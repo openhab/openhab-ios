@@ -38,6 +38,20 @@ struct BuiltSections {
     let keys: [String]
 }
 
+/// The last value a stepper sent. Slow devices confirm small steps late, so presses step
+/// from this rather than from the stale server state.
+struct PendingStep {
+    static let lifetime: TimeInterval = 15
+
+    let widgetId: String
+    let value: Double
+    let sentAt: Date
+
+    func isActive(for widgetId: String, confirmed: Double, now: Date = .now) -> Bool {
+        self.widgetId == widgetId && value != confirmed && now.timeIntervalSince(sentAt) < Self.lifetime
+    }
+}
+
 /// Holds a widget id, not a widget, which would go stale after a page refresh.
 enum CarPlayDetail {
     case stepper(CPInformationTemplate, String)
@@ -115,6 +129,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var renderedImageKeys: [String: String] = [:]
     var lastRenderFingerprint: String?
     var detailTemplate: CarPlayDetail?
+    var pendingStep: PendingStep?
     var currentTabBarTemplate: CPTabBarTemplate?
     var groupTemplates: [String: CPListTemplate] = [:]
     var currentGroupIds: [String] = []
@@ -207,6 +222,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         renderedImageKeys.removeAll()
         lastRenderFingerprint = nil
         detailTemplate = nil
+        pendingStep = nil
     }
 
     @MainActor
@@ -586,5 +602,6 @@ extension CarPlaySceneDelegate: CPInterfaceControllerDelegate {
     func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
         guard detailTemplate?.template === aTemplate else { return }
         detailTemplate = nil
+        pendingStep = nil
     }
 }

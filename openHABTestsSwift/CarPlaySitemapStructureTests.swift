@@ -287,4 +287,55 @@ struct CarPlaySitemapStructureTests {
         #expect(delegate.currentTabBarTemplate == nil)
         #expect(delegate.currentListTemplate?.headerGridButtons?.count == 2)
     }
+
+    // MARK: - Pending step
+
+    @Test
+    func repeatedStepsBuildOnTheLastSentValue() throws {
+        let service = try service()
+        let light = numberWidget(id: "1_11", state: "32")
+        delegate.sendStep(for: light, decreasing: false, service: service)
+        delegate.sendStep(for: light, decreasing: false, service: service)
+
+        #expect(delegate.pendingStep?.value == 34)
+        #expect(delegate.stepperValue(for: light) == 34)
+    }
+
+    @Test
+    func pendingValueKeepsTheServerFormat() throws {
+        let service = try service()
+        let light = widget(id: "1_11", label: "Office [32 %]", type: .slider, item: numberItem(state: "32"))
+        delegate.sendStep(for: light, decreasing: false, service: service)
+
+        #expect(delegate.stepperTitle(for: light) == "Office 33 %")
+        #expect(delegate.stepperItems(for: light).first?.title == "33 %")
+    }
+
+    @Test(arguments: [
+        ("21,5 °C", 22.0, "22 °C"),
+        ("-3 °C", -2.0, "-2 °C"),
+        ("no number", 1.0, nil)
+    ] as [(String, Double, String?)])
+    func labelValueSwapsInTheNumber(label: String, value: Double, expected: String?) {
+        let ds = widget(id: "w", label: "Temp [\(label)]", type: .setpoint, item: numberItem(state: "0")).displayState
+        #expect(ds.labelValue(showing: value) == expected)
+    }
+
+    @Test
+    func pendingStepEndsOnConfirmationOrExpiry() {
+        let sentAt = Date.now
+        let pending = PendingStep(widgetId: "w", value: 34, sentAt: sentAt)
+
+        #expect(pending.isActive(for: "w", confirmed: 32, now: sentAt))
+        #expect(!pending.isActive(for: "w", confirmed: 34, now: sentAt))
+        #expect(!pending.isActive(for: "other", confirmed: 32, now: sentAt))
+        #expect(!pending.isActive(for: "w", confirmed: 32, now: sentAt + PendingStep.lifetime))
+    }
+
+    @Test
+    func leavingTheStepperDropsThePendingValue() {
+        delegate.pendingStep = PendingStep(widgetId: "1_11", value: 34, sentAt: .now)
+        delegate.resetRenderState()
+        #expect(delegate.pendingStep == nil)
+    }
 }

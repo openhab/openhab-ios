@@ -557,6 +557,7 @@ extension CarPlaySceneDelegate {
                 return button
             }
         }
+        pendingStep = nil
         detailTemplate = .stepper(template, widgetId)
         interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
@@ -565,16 +566,39 @@ extension CarPlaySceneDelegate {
     @MainActor
     func stepperTitle(for widget: OpenHABWidget) -> String {
         let ds = widget.displayState
-        if let value = ds.labelValue?.trimmingCharacters(in: .whitespaces), !value.isEmpty {
+        if let value = stepperValueText(for: widget)?.trimmingCharacters(in: .whitespaces), !value.isEmpty {
             return "\(ds.labelText) \(value)"
         }
         let unit = widget.unit.map { " \($0)" } ?? (widget.renderingKind == .slider ? "%" : "")
-        return "\(ds.labelText) \(ds.adjustedValue.valueText(step: ds.step))\(unit)"
+        return "\(ds.labelText) \(stepperValue(for: widget).valueText(step: ds.step))\(unit)"
     }
 
     @MainActor
     func stepperItems(for widget: OpenHABWidget) -> [CPInformationItem] {
-        [CPInformationItem(title: steppedValueText(widget.displayState), detail: nil)]
+        let text = stepperValueText(for: widget) ?? stepperValue(for: widget).valueText(step: widget.displayState.step)
+        return [CPInformationItem(title: text, detail: nil)]
+    }
+
+    /// The server's formatted value, with the pending value swapped in.
+    @MainActor
+    func stepperValueText(for widget: OpenHABWidget) -> String? {
+        let ds = widget.displayState
+        guard let pending = pendingValue(for: widget) else { return ds.labelValue }
+        return ds.labelValue(showing: pending)
+    }
+
+    /// The value last sent, until the server confirms it or it expires.
+    @MainActor
+    func pendingValue(for widget: OpenHABWidget) -> Double? {
+        guard let pendingStep,
+              pendingStep.isActive(for: widget.widgetId, confirmed: widget.displayState.adjustedValue)
+        else { return nil }
+        return pendingStep.value
+    }
+
+    @MainActor
+    func stepperValue(for widget: OpenHABWidget) -> Double {
+        pendingValue(for: widget) ?? widget.displayState.adjustedValue
     }
 
     @MainActor
@@ -600,23 +624,31 @@ extension CarPlaySceneDelegate {
         }
     }
 
-    func steppedValueText(_ ds: WidgetDisplayState) -> String {
-        ds.labelValue ?? ds.adjustedValue.valueText(step: ds.step)
-    }
-
     @MainActor
     func sendStep(for widget: OpenHABWidget, decreasing: Bool, service: OpenAPIService) {
         let ds = widget.displayState
+        let current = stepperValue(for: widget)
         let newValue = setpointService.calculateNewValue(
-            currentValue: ds.adjustedValue,
+            currentValue: current,
             step: ds.step,
             minValue: ds.minValue,
             maxValue: ds.maxValue,
             isDecreasing: decreasing
         )
-        guard newValue != ds.adjustedValue, let name = widget.item?.name else {
+        guard newValue != current, let name = widget.item?.name else {
             Logger.carPlay.info("CarPlay step ignored: already at limit, or widget has no item")
             return
+        }
+
+        let pending = PendingStep(widgetId: widget.widgetId, value: newValue, sentAt: .now)
+        pendingStep = pending
+        refreshDetailTemplate()
+        // Show the server value again if the device never confirms.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(PendingStep.lifetime))
+            guard let self, pendingStep?.sentAt == pending.sentAt else { return }
+            pendingStep = nil
+            refreshDetailTemplate()
         }
 
         let command = NumberState(value: newValue, unit: widget.unit).commandString
