@@ -160,6 +160,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         )
     }
 
+    /// The option matching the item's state, ignoring case. On/Off also matches dimmer levels.
+    static func selectedIndex(of mappings: [OpenHABWidgetMapping], for widget: OpenHABWidget) -> Int? {
+        guard let state = widget.item?.state, !["", "NULL", "UNDEF"].contains(state) else { return nil }
+        if let index = mappings.firstIndex(where: { $0.command.caseInsensitiveCompare(state) == .orderedSame }) {
+            return index
+        }
+        let onOff = state.parseAsBool() ? "ON" : "OFF"
+        return mappings.firstIndex { $0.command == onOff }
+    }
+
     static func retryDelay(failures: Int) -> Int {
         guard failures > 0 else { return 2 }
         return min(30, 1 << min(failures, 5))

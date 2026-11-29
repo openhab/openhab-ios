@@ -34,8 +34,6 @@ extension CarPlaySceneDelegate {
             return
         }
 
-        // No font control on the nav bar, and CarPlay already names the app.
-        let title = page.title.isEmpty ? "openHAB" : page.title
         let all = groups.isEmpty || rootSections.isEmpty
             ? groups
             : [SitemapGroup(
@@ -62,10 +60,10 @@ extension CarPlaySceneDelegate {
         case .list:
             activeGroupId = nil
             repointSubscription(to: Self.defaultGroupId)
-            renderList(title: title, sections: rootSections, service: service)
+            renderList(sections: rootSections, service: service)
         case .groupedList:
             if #available(iOS 26.0, *) {
-                renderGroupedList(title: title, groups: all, service: service)
+                renderGroupedList(groups: all, service: service)
             }
         case .tabBar:
             renderTabBar(groups: all, service: service)
@@ -158,7 +156,7 @@ extension CarPlaySceneDelegate {
     /// Header buttons, since a tab bar drops the image once a title is set.
     @available(iOS 26.0, *)
     @MainActor
-    func renderGroupedList(title: String, groups: [SitemapGroup], service: OpenAPIService) {
+    func renderGroupedList(groups: [SitemapGroup], service: OpenAPIService) {
         let cap = CPListTemplate.maximumHeaderGridButtonCount
         let shown = Array(groups.prefix(cap))
         if shown.count < groups.count {
@@ -185,7 +183,7 @@ extension CarPlaySceneDelegate {
             template = existing
         } else {
             renderedItemKeys = built.signature
-            template = CPListTemplate(title: title, sections: built.sections)
+            template = CPListTemplate(title: nil, sections: built.sections)
             currentListTemplate = template
             currentTabBarTemplate = nil
             groupTemplates.removeAll()
@@ -312,7 +310,7 @@ extension CarPlaySceneDelegate {
     // MARK: - List rendering
 
     @MainActor
-    func renderList(title: String, sections: [WidgetSection], service: OpenAPIService) {
+    func renderList(sections: [WidgetSection], service: OpenAPIService) {
         let built = buildSections(sections, fallbackHeader: nil, service: service)
         renderedItems = renderedItems.filter { built.keys.contains($0.key) }
 
@@ -323,7 +321,7 @@ extension CarPlaySceneDelegate {
             }
         } else {
             renderedItemKeys = built.signature
-            let template = CPListTemplate(title: title, sections: built.sections)
+            let template = CPListTemplate(title: nil, sections: built.sections)
             currentListTemplate = template
             currentTabBarTemplate = nil
             groupTemplates.removeAll()
@@ -463,17 +461,20 @@ extension CarPlaySceneDelegate {
     func makeChoiceRow(for widget: OpenHABWidget,
                        mappings: [OpenHABWidgetMapping],
                        service: OpenAPIService) -> CPListItem {
-        makeDetailRow(for: widget) { [weak self] in
+        let selected = Self.selectedIndex(of: mappings, for: widget).map { mappings[$0].label }
+        return makeDetailRow(for: widget, detail: selected) { [weak self] in
             self?.pushChoiceDetail(for: widget, mappings: mappings, service: service)
         }
     }
 
     @MainActor
-    func makeDetailRow(for widget: OpenHABWidget, push: @escaping @MainActor () -> Void) -> CPListItem {
+    func makeDetailRow(for widget: OpenHABWidget,
+                       detail: String? = nil,
+                       push: @escaping @MainActor () -> Void) -> CPListItem {
         let ds = widget.displayState
         let item = CPListItem(
             text: ds.labelText,
-            detailText: ds.selectedLabel ?? ds.labelValue ?? ds.effectiveState,
+            detailText: detail ?? ds.labelValue ?? ds.effectiveState,
             image: iconImage(for: widget, size: rowIconPointSize),
             accessoryImage: nil,
             accessoryType: .disclosureIndicator
@@ -503,13 +504,13 @@ extension CarPlaySceneDelegate {
     func choiceSection(for widget: OpenHABWidget,
                        mappings: [OpenHABWidgetMapping],
                        service: OpenAPIService) -> CPListSection {
-        let ds = widget.displayState
+        let selected = Self.selectedIndex(of: mappings, for: widget)
         let items = mappings.enumerated().map { index, mapping -> CPListItem in
             let item = CPListItem(
                 text: mapping.label,
                 detailText: nil,
                 image: nil,
-                accessoryImage: index == ds.selectedIndex ? sfSymbolImage(.checkmark, pointSize: rowIconPointSize) : nil,
+                accessoryImage: index == selected ? sfSymbolImage(.checkmark, pointSize: rowIconPointSize) : nil,
                 accessoryType: .none
             )
             item.handler = { [weak self] _, completion in
@@ -520,10 +521,11 @@ extension CarPlaySceneDelegate {
             }
             return item
         }
-        return CPListSection(items: items, header: ds.selectedLabel ?? ds.effectiveState, sectionIndexTitle: nil)
+        // No header: the checkmark shows the state.
+        return CPListSection(items: items)
     }
 
-    /// An information template, because its items can be updated in place.
+    /// An information template, because its title can be updated in place.
     @MainActor
     func pushStepperDetail(for initialWidget: OpenHABWidget, service: OpenAPIService) {
         let ds = initialWidget.displayState
@@ -534,7 +536,8 @@ extension CarPlaySceneDelegate {
         let template = CPInformationTemplate(
             title: stepperTitle(for: initialWidget),
             layout: .leading,
-            items: stepperItems(for: initialWidget),
+            // The title shows the value.
+            items: [],
             actions: [
                 CPTextButton(title: "−  \(step)", textStyle: .normal) { [weak self] _ in
                     guard let self, let live = widget(withId: widgetId) else { return }
@@ -573,12 +576,6 @@ extension CarPlaySceneDelegate {
         return "\(ds.labelText) \(stepperValue(for: widget).valueText(step: ds.step))\(unit)"
     }
 
-    @MainActor
-    func stepperItems(for widget: OpenHABWidget) -> [CPInformationItem] {
-        let text = stepperValueText(for: widget) ?? stepperValue(for: widget).valueText(step: widget.displayState.step)
-        return [CPInformationItem(title: text, detail: nil)]
-    }
-
     /// The server's formatted value, with the pending value swapped in.
     @MainActor
     func stepperValueText(for widget: OpenHABWidget) -> String? {
@@ -607,13 +604,12 @@ extension CarPlaySceneDelegate {
         case let .stepper(template, widgetId):
             guard let widget = widget(withId: widgetId) else { return }
             template.title = stepperTitle(for: widget)
-            template.items = stepperItems(for: widget)
         case let .choice(template, widgetId, mappings):
             guard let widget = widget(withId: widgetId) else { return }
-            let ds = widget.displayState
+            let selected = Self.selectedIndex(of: mappings, for: widget)
             let rows = template.sections.flatMap { $0.items.compactMap { $0 as? CPListItem } }
             for (index, row) in rows.enumerated() where index < mappings.count {
-                let wanted = index == ds.selectedIndex
+                let wanted = index == selected
                     ? sfSymbolImage(.checkmark, pointSize: rowIconPointSize) : nil
                 if (row.accessoryImage == nil) != (wanted == nil) {
                     row.setAccessoryImage(wanted)
