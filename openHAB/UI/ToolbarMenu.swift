@@ -584,7 +584,6 @@ extension ToolbarMenu {
                     }
                 }
             }
-            .frame(maxHeight: scrollViewContentSize > 0 ? min(scrollViewContentSize, height) : height)
             // Always bounce vertically — even when the content fits — so pull-to-refresh
             // can be triggered on a short menu.
             .scrollBounceBehavior(.always, axes: .vertical)
