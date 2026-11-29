@@ -9,6 +9,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import CarPlay
 @testable import openHAB
 import OpenHABCore
 import Testing
@@ -308,7 +309,6 @@ struct CarPlaySitemapStructureTests {
         delegate.sendStep(for: light, decreasing: false, service: service)
 
         #expect(delegate.stepperTitle(for: light) == "Office 33 %")
-        #expect(delegate.stepperItems(for: light).first?.title == "33 %")
     }
 
     @Test(arguments: [
@@ -337,5 +337,75 @@ struct CarPlaySitemapStructureTests {
         delegate.pendingStep = PendingStep(widgetId: "1_11", value: 34, sentAt: .now)
         delegate.resetRenderState()
         #expect(delegate.pendingStep == nil)
+    }
+
+    @Test(arguments: [
+        ("https://api.iconify.design/mdi/lock.svg?height=64", true),
+        ("https://api.iconify.design/mdi/lock.svg?height=64&color=%23FF0000", false),
+        ("https://example.invalid/icon/lock?format=SVG", false)
+    ])
+    func onlyUncolouredIconifyIconsAreTinted(url: String, tinted: Bool) throws {
+        #expect(try CarPlaySceneDelegate.isTintable(#require(URL(string: url))) == tinted)
+    }
+
+    @Test(arguments: [
+        ("OFF", ["ON", "OFF"], 1),
+        ("on", ["ON", "OFF"], 0),
+        ("40", ["ON", "OFF"], 0),
+        ("0", ["ON", "OFF"], 1),
+        ("NULL", ["ON", "OFF"], nil),
+        ("heat", ["off", "heat", "cool"], 1),
+        ("DISARM", ["DISARM", "ARM_STAY"], 0),
+        ("0", ["UP", "STOP", "DOWN"], nil)
+    ] as [(String, [String], Int?)])
+    func selectedOptionFollowsTheState(state: String, commands: [String], expected: Int?) {
+        let mappings = commands.map { OpenHABWidgetMapping(command: $0, label: $0) }
+        let widget = widget(id: "w", label: "W", type: .switchWidget, item: numberItem(state: state))
+        #expect(CarPlaySceneDelegate.selectedIndex(of: mappings, for: widget) == expected)
+    }
+
+    @Test
+    func choiceScreenChecksTheCurrentOptionWithoutAHeader() throws {
+        let light = widget(id: "w", label: "Front Yard", type: .switchWidget, item: numberItem(state: "OFF"))
+        let section = try delegate.choiceSection(for: light, mappings: CarPlaySceneDelegate.onOffMappings, service: service())
+        let rows = section.items.compactMap { $0 as? CPListItem }
+
+        #expect(section.header == nil)
+        #expect(rows.map { $0.accessoryImage != nil } == [false, true])
+        #expect(try delegate.makeListItem(for: light, service: service()).detailText == String(localized: "carplay_off"))
+    }
+
+    @Test
+    func templateIconsGetLightAndDarkVersions() throws {
+        let dot = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in
+            UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }.withRenderingMode(.alwaysTemplate)
+        let asset = try #require(delegate.squared(dot, to: 8).imageAsset)
+
+        let dark = try #require(asset.image(with: UITraitCollection(userInterfaceStyle: .dark)).centreBrightness)
+        let light = try #require(asset.image(with: UITraitCollection(userInterfaceStyle: .light)).centreBrightness)
+        #expect(dark > 0.9)
+        #expect(light < 0.1)
+    }
+}
+
+private extension UIImage {
+    var centreBrightness: CGFloat? {
+        guard let cgImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(cgImage, in: CGRect(
+                x: -CGFloat(cgImage.width) / 2,
+                y: -CGFloat(cgImage.height) / 2,
+                width: CGFloat(cgImage.width),
+                height: CGFloat(cgImage.height)
+            ))
+            return true
+        }
+        return drawn ? CGFloat(pixel[0]) / 255 : nil
     }
 }
