@@ -46,8 +46,14 @@ extension CarPlaySceneDelegate {
         guard let image = try? await KingfisherManager.shared.retrieveImage(with: url, options: options).image else {
             return nil
         }
-        // Keep server icon colours.
-        return image.withRenderingMode(.alwaysOriginal)
+        return image.withRenderingMode(isTintable(url) ? .alwaysTemplate : .alwaysOriginal)
+    }
+
+    /// Uncoloured iconify icons draw black, so tint them.
+    static func isTintable(_ url: URL) -> Bool {
+        guard url.host == "api.iconify.design" else { return false }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return !items.contains { $0.name == "color" }
     }
 
     /// Cached server icon, else an SF Symbol.
@@ -93,13 +99,21 @@ extension CarPlaySceneDelegate {
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = carDisplayScale
         format.opaque = false
-        let canvas = UIGraphicsImageRenderer(
-            size: CGSize(width: pointSize, height: pointSize),
-            format: format
-        ).image { _ in
-            image.draw(in: CGRect(origin: origin, size: drawn))
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: pointSize, height: pointSize), format: format)
+        guard image.renderingMode == .alwaysTemplate else {
+            return renderer.image { _ in image.draw(in: CGRect(origin: origin, size: drawn)) }
+                .withRenderingMode(image.renderingMode)
         }
-        return canvas.withRenderingMode(image.renderingMode)
+
+        // CarPlay doesn't tint every template image, so draw light and dark versions ourselves.
+        let car = interfaceController?.carTraitCollection ?? UITraitCollection(displayScale: carDisplayScale)
+        let asset = UIImageAsset()
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = car.modifyingTraits { $0.userInterfaceStyle = style }
+            let tinted = image.withTintColor(UIColor.label.resolvedColor(with: traits), renderingMode: .alwaysOriginal)
+            asset.register(renderer.image { _ in tinted.draw(in: CGRect(origin: origin, size: drawn)) }, with: traits)
+        }
+        return asset.image(with: car)
     }
 
     @MainActor
