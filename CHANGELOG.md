@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [Version 3.4.43, Build 341] - 2026-12-02Z
+
+- Reinstate smoother menu section collapsing (#1390)
+- chore(l10n): complete missing translations (#1378)
+- fix(video): infer aspect ratio from the stream (#1369)
+
 ## [Version 3.4.42, Build 340] - 2026-11-18Z
 
 - Cleaning up CHANGELOG.md
