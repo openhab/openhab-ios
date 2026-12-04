@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [Version 3.4.44, Build 342] - 2026-12-04Z
+
+- fix(sitemap): show Mapview and Webview when the server reports height 0 (#1394)
+
 ## [Version 3.4.43, Build 341] - 2026-12-02Z
 
 - Reinstate smoother menu section collapsing (#1390)
