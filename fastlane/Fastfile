@@ -43,11 +43,116 @@ platform :ios do
         )
     end
 
-    desc 'Generate new localized screenshots'
+    desc 'Generate all localized screenshots in fastlane/screenshots: iPhone, iPad, iPhone Duo (closed) and Apple Watch. This takes about an hour. Most shots are light, the ones named in the lane are dark.'
     lane :screenshots do
-        capture_screenshots(workspace: 'openHAB.xcworkspace',
-                            scheme: 'openHABUITests',
-                            dark_mode: true)
+        FileUtils.rm_rf(File.join(File.expand_path(FastlaneCore::FastlaneFolder.path), 'screenshots'))
+        capture_screenshot_set
+        watch_screenshots
+    end
+
+    desc 'Generate the screenshots of the open iPhone Duo (2007 x 2853) and add them to fastlane/screenshots. Unfold the simulator first, in Device Hub with its resize mode, because there is no command for it.'
+    lane :duo_open_screenshots do
+        capture_screenshot_set(devices: ['iPhone Duo'], name_suffix: ' (open)')
+    end
+
+    desc 'Generate the Apple Watch screenshots with the Watch UI test and add them to fastlane/screenshots. The app shows demo.openhab.org, so they are the same in every language.'
+    lane :watch_screenshots do
+        # Reading the build settings of this workspace takes longer than the default of 3 seconds, as in the CI workflows
+        ENV['FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT'] ||= '60'
+        watch = 'Apple Watch Ultra 4 (49mm)' # 422 x 514, the size of the Ultra 3 and 4
+        locales = %w[en-US de-DE] # the languages of the Snapfile
+        fastlane_dir = File.expand_path(FastlaneCore::FastlaneFolder.path)
+        result_dir = File.join(fastlane_dir, 'watch_test_output')
+        export_dir = File.join(result_dir, 'attachments')
+
+        FileUtils.rm_rf(result_dir)
+        run_tests(
+            workspace: 'openHAB.xcworkspace',
+            scheme: 'openHABWatchUITests',
+            destination: "platform=watchOS Simulator,name=#{watch}",
+            only_testing: ['openHABWatchSwiftUI Watch AppUITests/OpenHABWatchScreenshotTests/testShots'],
+            xcargs: '-skipPackagePluginValidation',
+            output_directory: result_dir,
+            output_types: 'junit',
+            result_bundle: true
+        )
+
+        # The test attaches the screenshots to the result bundle. The names are "<number>_<name>_<index>_<uuid>".
+        sh('xcrun', 'xcresulttool', 'export', 'attachments', '--path', File.join(result_dir, 'openHABWatchUITests.xcresult'), '--output-path', export_dir)
+        attachments = JSON.parse(File.read(File.join(export_dir, 'manifest.json'))).flat_map { |test| test['attachments'] }
+        shots = attachments.filter_map do |attachment|
+            name = attachment['suggestedHumanReadableName'][/\A\d+_[A-Za-z]+/]
+            [name, attachment['exportedFileName']] if name
+        end
+        UI.user_error!('The Watch UI test attached no screenshots') if shots.empty?
+
+        locales.each do |locale|
+            FileUtils.mkdir_p(File.join(fastlane_dir, 'screenshots', locale))
+            shots.each do |name, file|
+                FileUtils.cp(File.join(export_dir, file), File.join(fastlane_dir, 'screenshots', locale, "#{watch}-#{name}.png"))
+            end
+        end
+        FileUtils.rm_rf(result_dir)
+    end
+
+    desc 'Take the screenshots of the iPhone and iPad UI test once light and once dark and keep the light or dark version of each shot. Options: devices (the Snapfile has the default), name_suffix (added to the device name of the files).'
+    private_lane :capture_screenshot_set do |options|
+        # The UI test captures every shot in the appearance the simulator has, so it runs once per
+        # appearance and each shot is taken from the run with the appearance it should have in the App Store.
+        # The numbers are those of the names in OpenHABUITests.testShots.
+        ENV['FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT'] ||= '60'
+        dark_shots = %w[05_LivingRoom 06_Floorplan 07_Charts 08_Energy]
+        fastlane_dir = File.expand_path(FastlaneCore::FastlaneFolder.path)
+        raw_dir = File.join(fastlane_dir, 'screenshots_raw')
+        final_dir = File.join(fastlane_dir, 'screenshots')
+
+        # snapshot collects the shots of the simulators in a cache that it does not clear itself,
+        # so shots of devices that are no longer in the Snapfile would end up in the output
+        cache_dir = File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots')
+
+        FileUtils.rm_rf(raw_dir)
+        %w[light dark].each do |appearance|
+            FileUtils.rm_rf(cache_dir)
+            capture_screenshots(
+                workspace: 'openHAB.xcworkspace',
+                scheme: 'openHABUITests',
+                devices: options[:devices],
+                dark_mode: appearance == 'dark',
+                output_directory: File.join(raw_dir, appearance),
+                clear_previous_screenshots: true
+            )
+        end
+
+        # raw/<appearance>/<locale>/<device>-<number>_<name>.png
+        Dir.glob(File.join(raw_dir, '*', '*', '*.png')).each do |file|
+            appearance, locale = file.delete_prefix("#{raw_dir}/").split('/')
+            shot = File.basename(file)[/(\d+_\w+)\.png\z/, 1]
+            next unless dark_shots.include?(shot) == (appearance == 'dark')
+
+            FileUtils.mkdir_p(File.join(final_dir, locale))
+            FileUtils.cp(file, File.join(final_dir, locale, File.basename(file).sub(/-(\d+_\w+\.png)\z/, "#{options[:name_suffix]}-\\1")))
+        end
+        FileUtils.rm_rf(raw_dir)
+    end
+
+    desc 'Upload the screenshots from fastlane/screenshots to App Store Connect, replacing the ones there. Nothing else is uploaded or submitted. Run the screenshots lane first.'
+    lane :upload_screenshots do
+        xcconfig = File.read(File.expand_path('../Version.xcconfig', __dir__))
+        version = xcconfig.match(/MARKETING_VERSION\s*=\s*([\d.]+)/)[1]
+        screenshots_path = File.join(File.expand_path(FastlaneCore::FastlaneFolder.path), 'screenshots')
+        UI.user_error!("No screenshots in #{screenshots_path}. Run the screenshots lane first.") if Dir.glob(File.join(screenshots_path, '*', '*.png')).empty?
+
+        deliver(
+            app_identifier: 'org.openhab.app',
+            app_version: version,
+            screenshots_path: screenshots_path,
+            overwrite_screenshots: true,
+            skip_metadata: true,
+            skip_binary_upload: true,
+            submit_for_review: false,
+            run_precheck_before_submit: false,
+            force: true
+        )
     end
 
     desc 'Run unit tests.'

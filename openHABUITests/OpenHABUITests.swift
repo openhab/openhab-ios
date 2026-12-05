@@ -12,136 +12,158 @@
 import os.log
 import XCTest
 
+/// Captures the App Store screenshots. Run it through `fastlane screenshots`.
+///
+/// The file names are numbered so that `deliver` uploads the shots in the order shown in the App Store.
+/// The test captures every shot in whatever appearance the simulator has. The `screenshots` lane runs it
+/// once light and once dark, then keeps the light or the dark version of each shot (see `Fastfile`).
+///
+/// The app runs in demo mode (`UITest` = "1") against demo.openhab.org. Everything is looked up by
+/// accessibility identifier or by the icon name in a web view label, never by translated text,
+/// so the same test produces the English and the German shots.
+@MainActor
 class OpenHABUITests: XCTestCase {
-    let runWebViewAndSitemap = true // To accelerate testing of settings set to false
+    private var app: XCUIApplication!
 
     override func setUp() async throws {
         try await super.setUp()
-
-        let app = await XCUIApplication()
-        await MainActor.run {
-            app.launchEnvironment = ["UITest": "1"]
-            app.useEnglishLocale()
-        }
         continueAfterFailure = false
-        await setupSnapshot(app)
-        await app.launch()
+        app = XCUIApplication()
+        app.launchEnvironment = ["UITest": "1"]
+        setupSnapshot(app)
+        app.launch()
     }
 
-    override func tearDown() {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
+    override func tearDown() async throws {
+        app = nil
+        try await super.tearDown()
     }
 
-    @MainActor
     func testShots() {
-        let app = XCUIApplication()
-        app.activate()
+        openSitemap("home")
+        let kitchen = app.buttons["Kitchen"]
+        XCTAssertTrue(kitchen.waitForExistence(timeout: 30), "The Smart Home sitemap should list the Kitchen")
+        shoot("01_Sitemap")
 
-        let hamburgerButton = app.buttons["HamburgerButton"]
-        hamburgerButton.tap()
-        sleep(3)
+        kitchen.tap()
+        XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 15), "The Kitchen page should show its controls")
+        shoot("02_Kitchen")
 
-        if runWebViewAndSitemap {
-            app.buttons["Home"].tap()
-            sleep(10)
-            snapshot("0_MainUI")
+        openMainUIPage("Home")
+        shoot("03_Overview")
 
-            // Locations Tab
-            let webViewsQuery = app.webViews.webViews.webViews
-            webViewsQuery.links["placemark_fill Locations"].tap()
-            sleep(2)
-            snapshot("1_Locations")
+        // The app menu with the Main UI pages, over the overview
+        openMenu()
+        expandMainUISectionIfNeeded()
+        shoot("09_Menu")
+        app.buttons["Home"].tap()
+        _ = mainUITab(icon: "house_fill")
 
-            webViewsQuery.staticTexts["Living Room"].tap()
-            sleep(2)
-            snapshot("2_LivingRoom")
-            // Close the Living Room overlay.
-            // Query through otherElements["openHAB"] no longer matches; find the close link directly.
-            let closeButton = webViewsQuery.links.matching(identifier: "multiply_circle_fill").firstMatch
-            if closeButton.waitForExistence(timeout: 5) {
-                closeButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        mainUITab(icon: "placemark_fill").tap()
+        let livingRoom = app.staticTexts["Living Room"].firstMatch
+        XCTAssertTrue(livingRoom.waitForExistence(timeout: 15), "The Locations page should list the Living Room")
+        settle(2)
+        shoot("04_Locations")
+
+        livingRoom.tap()
+        settle(3)
+        shoot("05_LivingRoom")
+        let closeButtons = app.links.matching(NSPredicate(format: "label == 'multiply_circle_fill'"))
+        closeButtons.element(boundBy: closeButtons.count - 1).tap()
+        settle(1)
+
+        openMainUIPage("Floorplan")
+        settle(5)
+        shoot("06_Floorplan")
+
+        openMainUIPage("Charts")
+        settle(5)
+        shoot("07_Charts")
+
+        openMainUIPage("EMS")
+        settle(5)
+        shoot("08_Energy")
+
+        openMainUIPage("Positions")
+        // The map tiles come from OpenStreetMap
+        settle(10)
+        shoot("10_Positions")
+    }
+
+    // MARK: - Navigation
+
+    private func openMenu() {
+        let hamburger = app.buttons["HamburgerButton"]
+        XCTAssertTrue(hamburger.waitForExistence(timeout: 30), "The app menu button should exist")
+        hamburger.tap()
+    }
+
+    /// The menu lists the Main UI pages only once the section is expanded.
+    private func expandMainUISectionIfNeeded() {
+        let mainUI = app.buttons["Main UI"]
+        XCTAssertTrue(mainUI.waitForExistence(timeout: 30), "The menu should offer the Main UI section")
+        guard !app.buttons["Home"].exists else { return }
+        mainUI.tap()
+    }
+
+    /// Opens a page of the Main UI from the app menu and waits until it is shown.
+    private func openMainUIPage(_ identifier: String) {
+        let isHome = identifier == "Home"
+        // After a sitemap was open, the first tap only brings back the Main UI page that was open before,
+        // so the home page needs a second tap.
+        for attempt in 1 ... 2 {
+            openMenu()
+            expandMainUISectionIfNeeded()
+            let page = app.buttons[identifier]
+            XCTAssertTrue(page.waitForExistence(timeout: 15), "The menu should list the Main UI page \(identifier)")
+            page.tap()
+
+            // The home page is the one with the tab bar. The web navigation bar of the other pages shows their title.
+            let shown = isHome ? homeTab.waitForExistence(timeout: 10) : app.staticTexts[identifier].waitForExistence(timeout: 30)
+            if shown {
+                break
             }
-            sleep(2)
-
-            // Web view text elements expose content as label, not identifier.
-            // Use predicate-based matching throughout web navigation.
-            let floorplansEl = webViewsQuery.staticTexts.matching(NSPredicate(format: "label == 'Floorplans'")).firstMatch
-            var menuStaticText: XCUIElement?
-            // if we have a left side menu, then use it (large screens like 12.9 inch iPad will not)
-            if !floorplansEl.exists {
-                // Scroll to top so the web nav header (and menu button) is visible
-                app.webViews.firstMatch.swipeDown()
-                sleep(1)
-                // Left side menu in webUI — match by label since web elements use label not identifier
-                let menuEl = webViewsQuery.staticTexts.matching(NSPredicate(format: "label == 'menu'")).firstMatch
-                if menuEl.waitForExistence(timeout: 5) {
-                    menuEl.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    menuStaticText = menuEl
-                }
-                sleep(1)
-            }
-
-            let floorplansTarget = webViewsQuery.staticTexts.matching(NSPredicate(format: "label == 'Floorplans'")).firstMatch
-            if floorplansTarget.waitForExistence(timeout: 5) {
-                floorplansTarget.tap()
-            }
-            sleep(10)
-            snapshot("3_Floorplans")
-            sleep(1)
-
-            // Close the sidebar if it was opened on iPhone to navigate to Floorplans.
-            // When the sidebar is open its backdrop intercepts the first tap on the exit button,
-            // closing the sidebar but not delivering the click to the link.
-            menuStaticText?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            sleep(1)
-
-            // Exit to native app: tap the exit button in the MainUI top-nav.
-            // The button calls OHApp.exitToApp() → showSideMenu(). Use label predicate since
-            // web view elements expose content as label, not accessibility identifier.
-            let exitLink = webViewsQuery.links.matching(NSPredicate(format: "label == 'square_arrow_right'")).firstMatch
-            if exitLink.waitForExistence(timeout: 5) {
-                exitLink.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            } else if hamburgerButton.waitForExistence(timeout: 3) {
-                hamburgerButton.tap()
-            }
-            sleep(3)
-
-            // The native SideMenu (right drawer) is now open.
-            // Tap "Smart Home" — the main demo sitemap on demo.openhab.org.
-            // Drawer buttons are matched by label since sitemapSection uses Text(sitemap.label)
-            // with no explicit accessibilityIdentifier.
-            let smartHomeButton = app.buttons.matching(NSPredicate(format: "label == 'Smart Home'")).firstMatch
-            if smartHomeButton.waitForExistence(timeout: 5) {
-                smartHomeButton.tap()
-            }
-            sleep(8)
-            snapshot("4_MainSitemap")
-
-            // SwiftUI List renders as UICollectionView on iOS 16+, not UITableView.
-            app.collectionViews.firstMatch.swipeUp()
-            sleep(3)
-            snapshot("5_WidgetOverview")
-
-            hamburgerButton.tap()
-            sleep(3)
+            XCTAssertLessThan(attempt, 2, "The page \(identifier) should be shown")
         }
-        // The current home's settings open from the gear next to the home in the app menu.
-        let homeSettingsButton = app.buttons["gear"]
-        if !homeSettingsButton.exists {
-            hamburgerButton.tap()
-        }
-        XCTAssertTrue(homeSettingsButton.waitForExistence(timeout: 5), "The app menu should offer the home's settings")
-        homeSettingsButton.tap()
-        sleep(2)
-        snapshot("7_Settings_Demo")
+        settle(3)
+    }
 
-        // The Demo Mode toggle has no explicit accessibilityIdentifier; SwiftUI sets the
-        // identifier to the bool value string ("1"/"0"), which is ambiguous when multiple
-        // switches are ON. Match by label instead.
-        let switch1 = app.switches.matching(NSPredicate(format: "label == 'Demo Mode'")).firstMatch
-        switch1.tap()
-        sleep(2)
-        snapshot("8_Settings_Server")
+    private var homeTab: XCUIElement {
+        app.links.matching(NSPredicate(format: "label BEGINSWITH %@", "house_fill")).firstMatch
+    }
+
+    private func openSitemap(_ identifier: String) {
+        openMenu()
+        let sitemap = app.buttons.matching(identifier: identifier).firstMatch
+        XCTAssertTrue(sitemap.waitForExistence(timeout: 30), "The menu should list the sitemap \(identifier)")
+        sitemap.tap()
+    }
+
+    /// A tab of the Main UI home page. The label of a web link starts with its icon name, which does not depend on the language.
+    private func mainUITab(icon: String) -> XCUIElement {
+        let tab = app.links.matching(NSPredicate(format: "label BEGINSWITH %@", icon)).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 30), "The Main UI should have a tab with the icon \(icon)")
+        return tab
+    }
+
+    // MARK: - Capturing
+
+    private func shoot(_ name: String) {
+        settle(1)
+        snapshot(name)
+
+        // Fastlane stores the shot. Attaching it as well lets the result bundle show it without fastlane.
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Lets web content, charts and map tiles finish rendering. There is nothing to wait for in the accessibility tree.
+    private func settle(_ seconds: TimeInterval) {
+        let expectation = XCTestExpectation(description: "settle")
+        expectation.isInverted = true
+        XCTWaiter().wait(for: [expectation], timeout: seconds)
     }
 }
 

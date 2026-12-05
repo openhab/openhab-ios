@@ -579,6 +579,17 @@ bundle install
 
 and prefix fastlane commands with `bundle exec`, e.g. `bundle exec fastlane unittests`.
 
+### App Store screenshots
+
+The screenshots come from UI tests that run against the demo server (demo.openhab.org), so they need no setup of your own.
+
+- `fastlane screenshots` creates all of them in `fastlane/screenshots/<language>/`: iPhone (6.9"), iPad (13"), the closed iPhone Duo and the Apple Watch (Ultra), in English and German. It runs the UI tests of `openHABUITests` once light and once dark and keeps the light or the dark version of each shot (the list of dark shots is in the lane). Expect about an hour. Every device must exist as a simulator, see `fastlane/Snapfile`.
+- `fastlane duo_open_screenshots` adds the shots of the open iPhone Duo. The simulator can not be unfolded from a script, so unfold it by hand first (resize mode in Device Hub).
+- `fastlane watch_screenshots` creates only the Apple Watch shots.
+- `fastlane upload_screenshots` uploads the folder to App Store Connect, replacing the screenshots of the version in `Version.xcconfig`. It changes nothing else and does not submit anything. It needs the App Store Connect API key variables that `fastlane beta` uses (`ASC_API_KEY`, `ASC_API_KEY_ID`, `ASC_API_KEY_ISSUER_ID`), so look through the result of `fastlane screenshots` before you run it.
+
+The names of the shots are numbered (`01_Sitemap` and so on), which is the order in the App Store. A new shot is a `snapshot("<number>_<name>")` call in `OpenHABUITests` (or its own test, as for Shortcuts in `ShortcutsScreenshotUITests`). The widgets are not part of it, because their configuration can not be automated reliably.
+
 ## Trademark Disclaimer
 Product names, logos, brands and other trademarks referred to within the openHAB website are the
 property of their respective trademark holders. These trademark holders are not affiliated with
