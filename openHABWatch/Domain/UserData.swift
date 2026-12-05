@@ -277,16 +277,12 @@ final class UserData {
     }
 
     func updateNetwork() async {
-        let connections = [
-            AppSettings.shared.localConnectionConfig,
-            AppSettings.shared.remoteConnectionConfig
-        ].compactMap(\.self)
-
-        guard !connections.isEmpty else {
-            Logger.userData.warning("No connections defined")
+        // The home the iPhone has sent knows about demo mode and a disabled remote connection
+        guard let home = AppSettings.shared.activeHome else {
+            Logger.userData.warning("No home received from the iPhone yet")
             return
         }
-        await NetworkTracker.shared.startTracking(connectionConfigurations: connections)
+        await NetworkTracker.shared.startTracking(for: home)
     }
 
     func startPageHandling(sitemapName: String, pageId: String = "", force: Bool = false) {

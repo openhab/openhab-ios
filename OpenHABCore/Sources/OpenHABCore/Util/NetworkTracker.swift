@@ -226,8 +226,16 @@ public actor NetworkTracker {
         networkTimeout = timeout
     }
 
-    /// Creates a task to start the tracking and returns immediately
-    public func startTracking(connectionConfigurations: [ConnectionConfiguration]) async {
+    /// Tracks the connections of a home: the demo connection in demo mode, otherwise its local and remote
+    /// connection (without the remote one if that is disabled). Use this whenever a `HomePreferences` is at hand,
+    /// instead of its `localConnectionConfig` and `remoteConnectionConfig`, which a home in demo mode does not have set.
+    public func startTracking(for home: HomePreferences) async {
+        await startTracking(connectionConfigurations: home.trackedConnections)
+    }
+
+    /// Creates a task to start the tracking and returns immediately.
+    /// Not public, so that the connections of a home are only picked by `startTracking(for:)`, the way the app does.
+    func startTracking(connectionConfigurations: [ConnectionConfiguration]) async {
         Logger.networkTracker.info("NetworkTracker: Start Network Tracking for \(connectionConfigurations.sorted(by: \.url).map { "\($0)" }, privacy: .private)")
 
         let status = status // to prevent linter removing "self" in string interpolation

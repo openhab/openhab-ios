@@ -125,6 +125,23 @@ final class AppSettings {
         }
     }
 
+    /// The active home the iPhone has sent, with its credentials injected from the Watch Keychain.
+    /// `nil` until the iPhone has sent its homes.
+    var activeHome: HomePreferences? {
+        // The key and the id of a stored home can differ after certain migrations
+        guard let activeHomeId,
+              var home = storedHomes[activeHomeId] ?? storedHomes.values.first(where: { $0.id == activeHomeId }) else { return nil }
+        if let creds = CredentialsStore.retrieve(homeId: activeHomeId, type: .local) {
+            home.localConnectionConfig.username = creds.username
+            home.localConnectionConfig.password = creds.password
+        }
+        if let creds = CredentialsStore.retrieve(homeId: activeHomeId, type: .remote) {
+            home.remoteConnectionConfig.username = creds.username
+            home.remoteConnectionConfig.password = creds.password
+        }
+        return home
+    }
+
     init() {
         let store = UserDefaults(suiteName: "group.openhab.shared") ?? UserDefaults.standard
         self.store = store
