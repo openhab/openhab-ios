@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [Version 3.4.45, Build 343] - 2026-12-05Z
+
+- fix(intents): use the demo connection for the item cache in demo mode (#1395)
+
 ## [Version 3.4.44, Build 342] - 2026-12-04Z
 
 - fix(sitemap): show Mapview and Webview when the server reports height 0 (#1394)
