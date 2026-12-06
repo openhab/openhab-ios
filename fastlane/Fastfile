@@ -36,10 +36,11 @@ platform :ios do
             )
         end
 
-        if !ENV['ASC_API_KEY_ID'].nil? && !ENV['ASC_API_KEY_ISSUER_ID'].nil? && !ENV['ASC_API_KEY'].nil?
+        # An individual API key has no issuer ID: leave ASC_API_KEY_ISSUER_ID unset for it
+        if !ENV['ASC_API_KEY_ID'].nil? && !ENV['ASC_API_KEY'].nil?
             app_store_connect_api_key(
                 key_id: ENV['ASC_API_KEY_ID'],
-                issuer_id: ENV['ASC_API_KEY_ISSUER_ID'],
+                issuer_id: ENV['ASC_API_KEY_ISSUER_ID'].to_s.empty? ? nil : ENV['ASC_API_KEY_ISSUER_ID'],
                 key_content: ENV['ASC_API_KEY'],
                 duration: 1200,
                 in_house: false
@@ -64,9 +65,11 @@ platform :ios do
         watch_screenshots(checked: true)
     end
 
-    desc 'Generate the screenshots of the open iPhone Duo (2007 x 2853) and add them to fastlane/screenshots. Unfold the simulator first, in Device Hub with its resize mode, because there is no command for it.'
+    desc 'Generate the screenshots of the open iPhone Duo (2007 x 2853) and add them to fastlane/screenshots. There is no command to unfold the simulator, so unfold it yourself in Device Hub with its resize mode while the app compiles. Snapshot restarts the simulator first, and the restart sets the fold state.'
     lane :duo_open_screenshots do
         check_screenshot_simulators(devices: ['iPhone Duo'])
+        # The restart of the simulator by snapshot sets the fold state, so it can only be changed after the restart
+        UI.important('Snapshot restarts the iPhone Duo simulator now. Unfold it in Device Hub (resize mode) while the app compiles, before the tests start.')
         capture_screenshot_set(devices: ['iPhone Duo'], name_suffix: ' (open)')
     end
 
@@ -134,6 +137,12 @@ platform :ios do
                 scheme: 'openHABUITests',
                 devices: options[:devices],
                 dark_mode: appearance == 'dark',
+                # One build folder for both appearances and every language, so that only the first run builds the app.
+                # Without it snapshot builds in a new temporary folder on each call. It must be outside of the repository,
+                # because Xcode would read the Swift packages checked out in it as part of the workspace.
+                derived_data_path: File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots_derived'),
+                # After the tests xcodebuild waits 10 minutes for a sysdiagnose of the simulator that does not answer
+                xcargs: '-collect-test-diagnostics never',
                 output_directory: File.join(raw_dir, appearance),
                 clear_previous_screenshots: true
             )
@@ -178,9 +187,9 @@ platform :ios do
     desc 'Check what the upload of the screenshots needs and list what is missing: the API key variables, screenshots in every language, and an editable app version in App Store Connect that is the version of Version.xcconfig.'
     private_lane :check_screenshot_upload do |options|
         problems = []
-        missing_variables = %w[ASC_API_KEY ASC_API_KEY_ID ASC_API_KEY_ISSUER_ID].select { |name| ENV[name].to_s.empty? }
+        missing_variables = %w[ASC_API_KEY ASC_API_KEY_ID].select { |name| ENV[name].to_s.empty? }
         unless missing_variables.empty?
-            problems << "The App Store Connect API key is read from the environment variables ASC_API_KEY, ASC_API_KEY_ID and ASC_API_KEY_ISSUER_ID, as in the beta lane. Not set: #{missing_variables.join(', ')}."
+            problems << "The App Store Connect API key is read from the environment variables ASC_API_KEY and ASC_API_KEY_ID, plus ASC_API_KEY_ISSUER_ID for a team key (not for an individual key), as in the beta lane. Not set: #{missing_variables.join(', ')}."
         end
 
         screenshots_path = options[:screenshots_path]
