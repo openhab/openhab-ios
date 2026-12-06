@@ -89,10 +89,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     @MainActor
     private func runStream() async {
         let prefs = await Preferences.shared.currentHomePreferences
-        await NetworkTracker.shared.startTracking(connectionConfigurations: [
-            prefs.localConnectionConfig,
-            prefs.remoteConnectionConfig
-        ])
+        await NetworkTracker.shared.startTracking(for: prefs)
         guard let connection = await NetworkTracker.shared.waitForActiveConnection() else {
             Logger.carPlay.warning("CarPlay: no active connection")
             return

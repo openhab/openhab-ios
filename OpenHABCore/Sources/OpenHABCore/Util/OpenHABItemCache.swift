@@ -383,9 +383,7 @@ public actor OpenHABItemCache {
                 }
                 let tracker = NetworkTracker(timeout: OpenHABItemCache.networkTimeout)
                 networkTrackers[homeId] = tracker
-                // trackedConnections is the demo server in demo mode, as in the app. The local and remote
-                // connections of a demo home are not set, so the tracker would find no connection.
-                await tracker.startTracking(connectionConfigurations: homePreferences.trackedConnections)
+                await tracker.startTracking(for: homePreferences)
                 // Prime: wait for the first connection attempt to settle before returning.
                 // Without this, sendCommand's own waitForActiveConnection races against the
                 // tracker's initial testConnection calls and can time out prematurely.
