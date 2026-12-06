@@ -15,6 +15,19 @@
 
 default_platform(:ios)
 
+# The simulator of the Apple Watch screenshots: 422 x 514 pixels, the size of the Ultra 3 and 4.
+# It has to be paired with an iPhone simulator.
+WATCH_SIMULATOR = 'Apple Watch Ultra 4 (49mm)'
+
+# The devices of the Snapfile are the only list of the simulators the screenshots need
+def screenshot_devices_of_snapfile
+    File.read(File.join(FastlaneCore::FastlaneFolder.path, 'Snapfile'))[/^devices\(\[(.*?)\]\)/m, 1].to_s.scan(/"([^"]+)"/).flatten
+end
+
+def screenshot_languages_of_snapfile
+    File.read(File.join(FastlaneCore::FastlaneFolder.path, 'Snapfile'))[/^languages\(\[(.*?)\]\)/m, 1].to_s.scan(/"([^"]+)"/).flatten
+end
+
 platform :ios do
     before_all do |lane, options|
         if is_ci? && "#{lane}" != "unittests"
@@ -43,11 +56,179 @@ platform :ios do
         )
     end
 
-    desc 'Generate new localized screenshots'
+    desc 'Generate all localized screenshots in fastlane/screenshots: iPhone, iPad, iPhone Duo (closed) and Apple Watch. This takes about an hour. Most shots are light, the ones named in the lane are dark. Stops at once, naming what is missing, if a simulator of the Snapfile or the watch pairing is not there.'
     lane :screenshots do
-        capture_screenshots(workspace: 'openHAB.xcworkspace',
-                            scheme: 'openHABUITests',
-                            dark_mode: true)
+        check_screenshot_simulators(watch: true)
+        FileUtils.rm_rf(File.join(File.expand_path(FastlaneCore::FastlaneFolder.path), 'screenshots'))
+        capture_screenshot_set
+        watch_screenshots(checked: true)
+    end
+
+    desc 'Generate the screenshots of the open iPhone Duo (2007 x 2853) and add them to fastlane/screenshots. Unfold the simulator first, in Device Hub with its resize mode, because there is no command for it.'
+    lane :duo_open_screenshots do
+        check_screenshot_simulators(devices: ['iPhone Duo'])
+        capture_screenshot_set(devices: ['iPhone Duo'], name_suffix: ' (open)')
+    end
+
+    desc 'Generate the Apple Watch screenshots with the Watch UI test and add them to fastlane/screenshots. The app shows demo.openhab.org, so they are the same in every language.'
+    lane :watch_screenshots do |options|
+        check_screenshot_simulators(devices: [], watch: true) unless options[:checked]
+        # Reading the build settings of this workspace takes longer than the default of 3 seconds, as in the CI workflows
+        ENV['FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT'] ||= '60'
+        watch = WATCH_SIMULATOR
+        locales = %w[en-US de-DE] # the languages of the Snapfile
+        fastlane_dir = File.expand_path(FastlaneCore::FastlaneFolder.path)
+        result_dir = File.join(fastlane_dir, 'watch_test_output')
+        export_dir = File.join(result_dir, 'attachments')
+
+        FileUtils.rm_rf(result_dir)
+        run_tests(
+            workspace: 'openHAB.xcworkspace',
+            scheme: 'openHABWatchUITests',
+            destination: "platform=watchOS Simulator,name=#{watch}",
+            only_testing: ['openHABWatchSwiftUI Watch AppUITests/OpenHABWatchScreenshotTests/testShots'],
+            xcargs: '-skipPackagePluginValidation',
+            output_directory: result_dir,
+            output_types: 'junit',
+            result_bundle: true
+        )
+
+        # The test attaches the screenshots to the result bundle. The names are "<number>_<name>_<index>_<uuid>".
+        sh('xcrun', 'xcresulttool', 'export', 'attachments', '--path', File.join(result_dir, 'openHABWatchUITests.xcresult'), '--output-path', export_dir)
+        attachments = JSON.parse(File.read(File.join(export_dir, 'manifest.json'))).flat_map { |test| test['attachments'] }
+        shots = attachments.filter_map do |attachment|
+            name = attachment['suggestedHumanReadableName'][/\A\d+_[A-Za-z]+/]
+            [name, attachment['exportedFileName']] if name
+        end
+        UI.user_error!('The Watch UI test attached no screenshots') if shots.empty?
+
+        locales.each do |locale|
+            FileUtils.mkdir_p(File.join(fastlane_dir, 'screenshots', locale))
+            shots.each do |name, file|
+                FileUtils.cp(File.join(export_dir, file), File.join(fastlane_dir, 'screenshots', locale, "#{watch}-#{name}.png"))
+            end
+        end
+        FileUtils.rm_rf(result_dir)
+    end
+
+    desc 'Take the screenshots of the iPhone and iPad UI test once light and once dark and keep the light or dark version of each shot. Options: devices (the Snapfile has the default), name_suffix (added to the device name of the files).'
+    private_lane :capture_screenshot_set do |options|
+        # The UI test captures every shot in the appearance the simulator has, so it runs once per
+        # appearance and each shot is taken from the run with the appearance it should have in the App Store.
+        # The numbers are those of the names in OpenHABUITests.testShots.
+        ENV['FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT'] ||= '60'
+        dark_shots = %w[05_LivingRoom 06_Floorplan 07_Charts 08_Energy]
+        fastlane_dir = File.expand_path(FastlaneCore::FastlaneFolder.path)
+        raw_dir = File.join(fastlane_dir, 'screenshots_raw')
+        final_dir = File.join(fastlane_dir, 'screenshots')
+
+        # snapshot collects the shots of the simulators in a cache that it does not clear itself,
+        # so shots of devices that are no longer in the Snapfile would end up in the output
+        cache_dir = File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots')
+
+        FileUtils.rm_rf(raw_dir)
+        %w[light dark].each do |appearance|
+            FileUtils.rm_rf(cache_dir)
+            capture_screenshots(
+                workspace: 'openHAB.xcworkspace',
+                scheme: 'openHABUITests',
+                devices: options[:devices],
+                dark_mode: appearance == 'dark',
+                output_directory: File.join(raw_dir, appearance),
+                clear_previous_screenshots: true
+            )
+        end
+
+        # raw/<appearance>/<locale>/<device>-<number>_<name>.png
+        Dir.glob(File.join(raw_dir, '*', '*', '*.png')).each do |file|
+            appearance, locale = file.delete_prefix("#{raw_dir}/").split('/')
+            shot = File.basename(file)[/(\d+_\w+)\.png\z/, 1]
+            next unless dark_shots.include?(shot) == (appearance == 'dark')
+
+            FileUtils.mkdir_p(File.join(final_dir, locale))
+            FileUtils.cp(file, File.join(final_dir, locale, File.basename(file).sub(/-(\d+_\w+\.png)\z/, "#{options[:name_suffix]}-\\1")))
+        end
+        FileUtils.rm_rf(raw_dir)
+    end
+
+    desc 'Check that the simulators the screenshot lanes need exist, and list the ones that are missing. Options: devices (the Snapfile has the default), watch (also the watch and its pairing).'
+    private_lane :check_screenshot_simulators do |options|
+        devices = options[:devices] || screenshot_devices_of_snapfile
+        installed = JSON.parse(sh('xcrun', 'simctl', 'list', 'devices', 'available', '-j', log: false))['devices'].values.flatten
+        names = installed.map { |device| device['name'] }
+        problems = (devices + (options[:watch] ? [WATCH_SIMULATOR] : [])).reject { |device| names.include?(device) }.map do |device|
+            "The simulator \"#{device}\" is not installed. Add it in Xcode > Window > Devices and Simulators (or with Device Hub)."
+        end
+
+        if options[:watch] && names.include?(WATCH_SIMULATOR)
+            pairs = JSON.parse(sh('xcrun', 'simctl', 'list', 'pairs', '-j', log: false))['pairs'].values
+            unless pairs.any? { |pair| pair['watch']['name'] == WATCH_SIMULATOR && pair['state'].to_s.include?('active') }
+                watch_udid = installed.find { |device| device['name'] == WATCH_SIMULATOR }['udid']
+                phone = installed.find { |device| device['name'] == devices.find { |name| name.start_with?('iPhone') } }
+                command = "xcrun simctl pair #{watch_udid} #{phone ? phone['udid'] : '<udid of an iPhone simulator>'}"
+                problems << "The simulator \"#{WATCH_SIMULATOR}\" is not paired with an iPhone simulator. Pair it with: #{command}"
+            end
+        end
+
+        unless problems.empty?
+            UI.user_error!("The screenshots need these simulators, see the devices in fastlane/Snapfile:\n- #{problems.join("\n- ")}")
+        end
+    end
+
+    desc 'Check what the upload of the screenshots needs and list what is missing: the API key variables, screenshots in every language, and an editable app version in App Store Connect that is the version of Version.xcconfig.'
+    private_lane :check_screenshot_upload do |options|
+        problems = []
+        missing_variables = %w[ASC_API_KEY ASC_API_KEY_ID ASC_API_KEY_ISSUER_ID].select { |name| ENV[name].to_s.empty? }
+        unless missing_variables.empty?
+            problems << "The App Store Connect API key is read from the environment variables ASC_API_KEY, ASC_API_KEY_ID and ASC_API_KEY_ISSUER_ID, as in the beta lane. Not set: #{missing_variables.join(', ')}."
+        end
+
+        screenshots_path = options[:screenshots_path]
+        languages = screenshot_languages_of_snapfile
+        languages.each do |language|
+            next unless Dir.glob(File.join(screenshots_path, language, '*.png')).empty?
+
+            problems << "There are no screenshots for #{language} in #{screenshots_path}. Run the screenshots lane first."
+        end
+
+        if problems.empty?
+            begin
+                app = Spaceship::ConnectAPI::App.find('org.openhab.app')
+                edit = app&.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform::IOS)
+                if edit.nil?
+                    problems << "App Store Connect has no editable version of the app. Create version #{options[:version]} there first."
+                elsif edit.version_string != options[:version]
+                    problems << "The editable version in App Store Connect is #{edit.version_string}, but Version.xcconfig has #{options[:version]}."
+                end
+            rescue StandardError => e
+                # Do not stop for a failing check: the API key may still work for the upload itself
+                UI.important("Could not check the editable version in App Store Connect: #{e.message}")
+            end
+        end
+
+        unless problems.empty?
+            UI.user_error!("The upload of the screenshots is not possible yet:\n- #{problems.join("\n- ")}")
+        end
+    end
+
+    desc 'Upload the screenshots from fastlane/screenshots to App Store Connect, replacing the ones there. Nothing else is uploaded or submitted. Run the screenshots lane first. Stops at once, naming what is missing, if the API key, the screenshots or an editable app version are not there.'
+    lane :upload_screenshots do
+        xcconfig = File.read(File.expand_path('../Version.xcconfig', __dir__))
+        version = xcconfig.match(/MARKETING_VERSION\s*=\s*([\d.]+)/)[1]
+        screenshots_path = File.join(File.expand_path(FastlaneCore::FastlaneFolder.path), 'screenshots')
+        check_screenshot_upload(screenshots_path: screenshots_path, version: version)
+
+        deliver(
+            app_identifier: 'org.openhab.app',
+            app_version: version,
+            screenshots_path: screenshots_path,
+            overwrite_screenshots: true,
+            skip_metadata: true,
+            skip_binary_upload: true,
+            submit_for_review: false,
+            run_precheck_before_submit: false,
+            force: true
+        )
     end
 
     desc 'Run unit tests.'

@@ -233,6 +233,7 @@
 				MainUILayoutUITests.swift,
 				NotificationInteractionUITests.swift,
 				OpenHABUITests.swift,
+				ShortcutsScreenshotUITests.swift,
 				SnapshotHelper.swift,
 				ToastUITests.swift,
 				ToolbarMenuEntryUITests.swift,

@@ -195,6 +195,23 @@ final class AppSettings {
         } else {
             activeHomeId = nil
         }
+
+        #if DEBUG
+        // The screenshot UI test has no iPhone that sends the settings, so it asks for the demo server.
+        // The properties are set in the initializer, so they are not stored.
+        if ProcessInfo.processInfo.environment["UITestWatchDemo"] != nil {
+            // A decoded home is in demo mode by default, so the tracker uses the demo server
+            let homeId = UUID()
+            if let home = try? JSONDecoder().decode(HomePreferences.self, from: Data(#"{"id":"\#(homeId.uuidString)"}"#.utf8)) {
+                storedHomes = [homeId: home]
+                activeHomeId = homeId
+            }
+            sitemapName = "watch"
+            sitemapForWatch = "watch"
+            sitemapForWatchLabel = "Watch"
+            haveReceivedAppContext = true
+        }
+        #endif
     }
 
     convenience init(debug: Bool = false, openHABRootUrl: String = "") {

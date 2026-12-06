@@ -2,8 +2,9 @@
 
 #A list of devices you want to take the screenshots from
 devices([
-    "iPhone 17 Pro Max",        # 6.9-inch — required
-    "iPad Pro 13-inch (M5)"     # 13-inch — required
+    "iPhone Air",               # 1260 x 2736, accepted for the 6.9-inch iPhone set
+    "iPad Pro 13-inch (M5)",    # 2064 x 2752, the 13-inch iPad set (required)
+    "iPhone Duo"                # 1398 x 2034, the outer display. Required from April 2027
 ])
 
 languages([
@@ -11,12 +12,21 @@ languages([
     "de-DE"
 ])
 
+# Set the simulator's own language too, so that the status bar shows the date in the language of the shots
+localize_simulator(true)
+
 launch_arguments([
   "-demomode true -iconType 0"
 ])
 
 # The name of the scheme which contains the UI Tests
 scheme("openHABUITests")
+
+# The scheme has more UI tests than the one that takes the screenshots, which would run for much longer
+only_testing([
+  "openHABUITests/OpenHABUITests/testShots",
+  "openHABUITests/ShortcutsScreenshotUITests/testGoodNightShortcut"
+])
 
 # Where should the resulting screenshots be stored?
 output_directory("./fastlane/screenshots")
