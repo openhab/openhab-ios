@@ -83,7 +83,7 @@ class SitemapPageViewModel: ObservableObject {
     /// The current home and the connections to its servers, from the preferences stream; nil
     /// until it first reports. The sitemap is the home's, so only its servers are asked for it.
     private(set) var homeId: UUID?
-    private(set) var homeServers: Set<ConnectionConfiguration>?
+    private(set) var homeServers: Set<ConnectionIdentity>?
     /// Whether page handling was put off because the home was not known yet.
     private(set) var isWaitingForHome = false
     /// Whether page handling was put off until the active connection is one of the home's.
@@ -352,7 +352,7 @@ extension SitemapPageViewModel {
         // is of a connection the home no longer has. Only the page on screen restarts; another
         // replaces its service when it is shown again.
         let serviceIsStale = !homeDidChange && isPageVisibleForRefresh
-            && serviceConfiguration.map { !prefs.serverConnections.contains($0) } ?? false
+            && serviceConfiguration.map { !prefs.serverConnections.contains($0.identity) } ?? false
 
         if homeDidChange {
             discardCommandsOfPreviousHome()
@@ -410,7 +410,7 @@ extension SitemapPageViewModel {
     /// from the previous one's until the preferences stream reports, which it does right away.
     func belongsToCurrentHome(_ connection: ConnectionInfo) -> Bool {
         guard !hasLeftHome else { return false }
-        return homeServers?.contains(connection.configuration) ?? false
+        return homeServers?.contains(connection.configuration.identity) ?? false
     }
 
     /// Stops loading while the active connection is to another home's server, as during a home
@@ -738,6 +738,8 @@ extension SitemapPageViewModel {
         }
         openAPIService = service
         serviceConfiguration = connection.configuration
+        // Commands made while there was none go out now, over the home's connection.
+        flushQueuedCommands()
     }
 
     /// Fetches the server properties of the current service, and keeps them only if the service
@@ -1142,7 +1144,7 @@ extension SitemapPageViewModel {
         // NetworkTracker re-evaluates to the same connection. A connection to the same URL with
         // other credentials, e.g. after an edit, is another connection.
         let connectionDidChange = openHABRootUrl != activeConnection.configuration.url
-            || (serviceConfiguration != nil && serviceConfiguration != activeConnection.configuration)
+            || serviceConfiguration.map { !$0.makesSameService(as: activeConnection.configuration) } ?? false
         let hasRunningPageTask = pageHandlingTask != nil && pageHandlingTask?.isCancelled == false
         let networkStatusDidChange = pageNetworkStatusChanged()
         guard connectionDidChange || (networkStatusDidChange && !hasRunningPageTask) else {
@@ -1177,7 +1179,7 @@ extension SitemapPageViewModel {
     private func handleActiveConnection(_ connection: ConnectionInfo) async {
         let newURL = connection.configuration.url
         // Credentials included: the same URL with others is another connection.
-        let connectionDidChange = activeConnectionInfo?.configuration != connection.configuration
+        let connectionDidChange = activeConnectionInfo.map { !$0.configuration.makesSameService(as: connection.configuration) } ?? true
 
         // Save the active connection information
         activeConnectionInfo = connection

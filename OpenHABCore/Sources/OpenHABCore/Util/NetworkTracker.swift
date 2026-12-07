@@ -284,7 +284,7 @@ public actor NetworkTracker {
     /// This function will pause execution until either an active connection was found or the timeout has been reached
     /// - Parameter servers: Waits for one of these connections, e.g. a home's `serverConnections`
     ///   while the tracker may still be connected to the previous home's. Nil takes any.
-    public func waitForActiveConnection(toAnyOf servers: Set<ConnectionConfiguration>? = nil) async -> ConnectionInfo? {
+    public func waitForActiveConnection(toAnyOf servers: Set<ConnectionIdentity>? = nil) async -> ConnectionInfo? {
         guard status != .stopped else {
             Logger.networkTracker.info("NetworkTracker: No connection from stopped network tracker possible")
             return nil
@@ -297,7 +297,7 @@ public actor NetworkTracker {
             Logger.networkTracker.info("NetworkTracker: Start waiting for active connection connection with timeout")
             for await state in stateStream() {
                 guard let connection = state.activeConnection else { continue }
-                guard servers?.contains(connection.configuration) ?? true else {
+                guard servers?.contains(connection.configuration.identity) ?? true else {
                     Logger.networkTracker.info("NetworkTracker: active connection is to another server, waiting")
                     continue
                 }
@@ -663,7 +663,7 @@ public extension NetworkTracker {
     }
 
     /// The service of the active connection, once it is one of `servers`; any for nil.
-    private func service(onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws -> any OpenAPIServiceProtocol {
+    private func service(onAnyOf servers: Set<ConnectionIdentity>? = nil) async throws -> any OpenAPIServiceProtocol {
         guard let connection = await waitForActiveConnection(toAnyOf: servers)?.configuration else {
             throw NetworkTrackerError.noActiveConnection
         }
@@ -679,7 +679,7 @@ public extension NetworkTracker {
               command: String,
               sourcePrefix: String? = nil,
               deviceId: String? = nil,
-              onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws {
+              onAnyOf servers: Set<ConnectionIdentity>? = nil) async throws {
         try await send(to: item.name, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId, onAnyOf: servers)
     }
 
@@ -703,7 +703,7 @@ public extension NetworkTracker {
               command: String,
               sourcePrefix: String? = nil,
               deviceId: String? = nil,
-              onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws {
+              onAnyOf servers: Set<ConnectionIdentity>? = nil) async throws {
         try await withClientErrorRetry {
             try await service(onAnyOf: servers).sendItemCommand(itemname: item, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
         }
@@ -737,7 +737,7 @@ public extension NetworkTracker {
     func pollDataForPage(sitemapname: String,
                          pageId: String = "",
                          longPolling: Bool = false,
-                         onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws -> OpenHABPage? {
+                         onAnyOf servers: Set<ConnectionIdentity>? = nil) async throws -> OpenHABPage? {
         try await service(onAnyOf: servers).pollDataForPage(sitemapname: sitemapname, pageId: pageId, longPolling: longPolling)
     }
 

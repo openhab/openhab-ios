@@ -212,13 +212,12 @@ public struct HomePreferences: Codable, Equatable, Sendable {
         return disableRemoteConnection ? [localConnectionConfig] : [localConnectionConfig, remoteConnectionConfig]
     }
 
-    /// The connections to the home's servers, with the home's credentials. Sitemap and item
-    /// names are a home's own, and during a home switch the active connection may still be the
-    /// previous home's. A URL alone can't tell: two homes can share one, e.g. the openHAB Cloud
-    /// with different accounts. A connection is the home's only when it equals one of these,
-    /// which the network tracker's connections do, as it tracks `trackedConnections`.
-    public var serverConnections: Set<ConnectionConfiguration> {
-        Set(trackedConnections)
+    /// The connections to the home's servers, as server and account. Sitemap and item names are
+    /// a home's own, and during a home switch the active connection may still be the previous
+    /// home's. A URL alone can't tell: two homes can share one, e.g. the openHAB Cloud with
+    /// different accounts. A connection is the home's when its identity is one of these.
+    public var serverConnections: Set<ConnectionIdentity> {
+        Set(trackedConnections.map(\.identity))
     }
 
     fileprivate init(id: UUID) {

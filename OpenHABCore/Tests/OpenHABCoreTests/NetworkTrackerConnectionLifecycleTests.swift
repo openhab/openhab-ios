@@ -406,7 +406,7 @@ struct NetworkTrackerWaitForServersTests {
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
         let remote = ConnectionConfiguration(url: "https://remote.home", username: "", password: "", priority: 1)
 
-        let connection = await tracker.waitForActiveConnection(toAnyOf: [defaultMockConfig, remote])
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [defaultMockConfig.identity, remote.identity])
 
         #expect(connection?.configuration == defaultMockConfig)
         await tracker.stopTracking()
@@ -424,7 +424,7 @@ struct NetworkTrackerWaitForServersTests {
         #expect(await tracker.waitForActiveConnection() != nil)
 
         let otherHome = ConnectionConfiguration(url: "http://other-home", username: "", password: "", priority: 0)
-        let connection = await tracker.waitForActiveConnection(toAnyOf: [otherHome])
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [otherHome.identity])
 
         #expect(connection == nil)
         await tracker.stopTracking()
@@ -443,7 +443,7 @@ struct NetworkTrackerWaitForServersTests {
         let otherHome = ConnectionConfiguration(url: "http://other-home", username: "", password: "", priority: 0)
 
         await #expect(throws: NetworkTrackerError.self) {
-            try await tracker.pollDataForPage(sitemapname: "myHome", pageId: "myHome", onAnyOf: [otherHome])
+            try await tracker.pollDataForPage(sitemapname: "myHome", pageId: "myHome", onAnyOf: [otherHome.identity])
         }
         await tracker.stopTracking()
     }
@@ -463,7 +463,7 @@ struct NetworkTrackerWaitForServersTests {
         otherAccount.username = "holiday@example.com"
 
         await #expect(throws: NetworkTrackerError.self) {
-            try await tracker.send(to: "Light", command: "ON", onAnyOf: [otherAccount])
+            try await tracker.send(to: "Light", command: "ON", onAnyOf: [otherAccount.identity])
         }
         await tracker.stopTracking()
     }
@@ -483,7 +483,7 @@ struct NetworkTrackerWaitForServersTests {
         await tracker.startTracking(connectionConfigurations: [previousHome])
         #expect(await tracker.waitForActiveConnection() != nil)
 
-        let connection = await tracker.waitForActiveConnection(toAnyOf: [nextHome])
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [nextHome.identity])
 
         #expect(connection == nil)
         await tracker.stopTracking()

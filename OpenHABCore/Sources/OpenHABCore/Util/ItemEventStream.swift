@@ -66,7 +66,7 @@ public actor EventStream<Event: Sendable> {
     /// Items of one caller, and the connections to the servers that know them; nil for any.
     private struct TrackedItems {
         let names: Set<String>
-        let servers: Set<ConnectionConfiguration>?
+        let servers: Set<ConnectionIdentity>?
     }
 
     /// The server closed the stream.
@@ -111,7 +111,7 @@ public actor EventStream<Event: Sendable> {
         trackedItemsByNamespace.values
             .filter { tracked in
                 guard let servers = tracked.servers else { return true }
-                return connection.map(servers.contains) ?? false
+                return connection.map { servers.contains($0.identity) } ?? false
             }
             .reduce(into: Set()) { $0.formUnion($1.names) }
     }
@@ -131,7 +131,7 @@ public actor EventStream<Event: Sendable> {
 
     /// - Parameter servers: The connections that know the items, e.g. their home's
     ///   `serverConnections`. They are only asked for on one of these. Nil asks any server.
-    public func setItems(_ items: [String], for namespace: String, servers: Set<ConnectionConfiguration>? = nil) async {
+    public func setItems(_ items: [String], for namespace: String, servers: Set<ConnectionIdentity>? = nil) async {
         trackedItemsByNamespace[namespace] = TrackedItems(names: Set(items), servers: servers)
         await sendTrackedItemsIfPossible()
     }
@@ -216,7 +216,6 @@ public actor EventStream<Event: Sendable> {
                 let eventStream = try response.ok.body.text_event_hyphen_stream.asDecodedServerSentEvents()
                 broadcast(.connected)
                 lastEventTime = .now
-                backoff = 1
 
                 let watchdog = Task { [weak self] in
                     while !Task.isCancelled {
@@ -236,6 +235,9 @@ public actor EventStream<Event: Sendable> {
                         if case let .ready(id, _) = rawMessage {
                             // The session is this listener's own: its id, service and connection.
                             session = Session(id: id, service: service, config: config, attempt: attempt)
+                            // Only a stream the server accepted, not one it closes at once, ends
+                            // the backoff: that would reconnect every second.
+                            backoff = 1
                             Task { await self.sendTrackedItemsIfPossible() }
                         }
                         if let message = rawMessage as? Event {
@@ -327,7 +329,7 @@ public extension ItemEventStream {
         await shared.trackItems(items)
     }
 
-    nonisolated static func setItems(_ items: [String], for namespace: String, servers: Set<ConnectionConfiguration>? = nil) async {
+    nonisolated static func setItems(_ items: [String], for namespace: String, servers: Set<ConnectionIdentity>? = nil) async {
         await shared.setItems(items, for: namespace, servers: servers)
     }
 

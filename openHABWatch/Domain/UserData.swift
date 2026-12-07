@@ -18,7 +18,7 @@ import SwiftUI
 /// The active home and its connections, credentials included, as the iPhone sent them.
 struct HomeConnections: Equatable {
     let id: UUID?
-    let servers: Set<ConnectionConfiguration>?
+    let servers: Set<ConnectionIdentity>?
     let local: ConnectionConfiguration?
     let remote: ConnectionConfiguration?
 
@@ -66,12 +66,12 @@ final class UserData {
     /// The home the running page handling is for, and its connections; nil when it started
     /// before the iPhone had sent a home.
     private var pageHandlingHomeId: UUID?
-    private var pageHandlingServers: Set<ConnectionConfiguration>?
+    private var pageHandlingServers: Set<ConnectionIdentity>?
     /// The home the page on screen came from, and its connections. Its controls send commands
     /// to those connections only, and only while that home is active: during a home switch the
     /// previous home's page stays on screen until the next one's arrives.
     private(set) var shownPageHomeId: UUID?
-    private var shownPageServers: Set<ConnectionConfiguration>?
+    private var shownPageServers: Set<ConnectionIdentity>?
     /// Page ID of a linked page, `nil` for the root page.
     private var linkedPageId: String?
     /// The home of the page a linked page was opened from. The linked page is a page of that
@@ -280,7 +280,7 @@ final class UserData {
         if !sitemapName.isEmpty {
             if let task = pageHandlingTask, !task.isCancelled {
                 if currentlyLoadingSitemap == sitemapName,
-                   pageHandlingServers?.contains(activeConnection.configuration) == false {
+                   pageHandlingServers?.contains(activeConnection.configuration.identity) == false {
                     // Two homes can name their watch sitemaps alike: the page is still the previous home's.
                     Logger.userData.debug("Page handling task is for another home, forcing reload: \(sitemapName)")
                     startPageHandling(sitemapName: sitemapName, force: true)
@@ -446,7 +446,7 @@ final class UserData {
 
     /// The active connection as soon as it is one of the home's `servers`, or nil after the
     /// timeout. Before the iPhone has sent a home, `servers` is nil and any connection counts.
-    private func waitForActiveHomeConnection(_ servers: Set<ConnectionConfiguration>?, timeoutSeconds: Double = 20) async -> ConnectionInfo? {
+    private func waitForActiveHomeConnection(_ servers: Set<ConnectionIdentity>?, timeoutSeconds: Double = 20) async -> ConnectionInfo? {
         await withTaskGroup(of: ConnectionInfo?.self) { group in
             group.addTask { await NetworkTracker.shared.waitForActiveConnection(toAnyOf: servers) }
             group.addTask {
@@ -482,7 +482,7 @@ final class UserData {
     func sendCommand(_ item: OpenHABItem?,
                      command: String?,
                      pageHomeId: UUID?,
-                     pageServers: Set<ConnectionConfiguration>?) async {
+                     pageServers: Set<ConnectionIdentity>?) async {
         guard let item, let command else { return }
         let sitemapName = shownPageSitemap ?? pageSitemap
         let pageId = openHABSitemapPage?.pageId ?? ""
@@ -635,7 +635,7 @@ private extension UserData {
     func followEvents(sitemapName: String,
                       pageId: String,
                       connectionInfo: ConnectionInfo,
-                      servers: Set<ConnectionConfiguration>?) async -> Bool {
+                      servers: Set<ConnectionIdentity>?) async -> Bool {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connectionInfo)
         // Only the home's servers know the sitemap: the stream doesn't follow a switch to another home's.
         let stream = await sitemapEventStream.stream(
@@ -714,7 +714,7 @@ private extension UserData {
     }
 
     /// Fetches the page again until it is shown or the task is cancelled.
-    func reloadPageUntilShown(sitemapName: String, pageId: String, servers: Set<ConnectionConfiguration>?) async {
+    func reloadPageUntilShown(sitemapName: String, pageId: String, servers: Set<ConnectionIdentity>?) async {
         var failedAttempts = 0
         while !Task.isCancelled {
             guard await !reloadPage(sitemapName: sitemapName, pageId: pageId, servers: servers) else { return }
@@ -727,7 +727,7 @@ private extension UserData {
     /// `servers`, and shows it with the events that arrived meanwhile applied on top. Returns
     /// whether it was shown. During a home switch the tracker can already be on the next home's
     /// server, which doesn't know this sitemap.
-    func reloadPage(sitemapName: String, pageId: String, servers: Set<ConnectionConfiguration>?) async -> Bool {
+    func reloadPage(sitemapName: String, pageId: String, servers: Set<ConnectionIdentity>?) async -> Bool {
         let reload = eventsDuringReload.beginReload()
         let page: OpenHABPage?
         do {

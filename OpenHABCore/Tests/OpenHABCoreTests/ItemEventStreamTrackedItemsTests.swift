@@ -20,7 +20,7 @@ struct ItemEventStreamTrackedItemsTests {
     @Test("Items of a home are only asked for on that home's connections")
     func homeItemsOnHomeConnections() async {
         let stream = ItemEventStream()
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local, cloud])
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local.identity, cloud.identity])
 
         #expect(await stream.trackedItems(on: local) == ["AussenShellyHT_temperature"])
         #expect(await stream.trackedItems(on: cloud) == ["AussenShellyHT_temperature"])
@@ -31,7 +31,7 @@ struct ItemEventStreamTrackedItemsTests {
     @Test("Items of a home aren't asked for on the same URL with another account, e.g. a shared cloud")
     func homeItemsNotOnOtherAccount() async {
         let stream = ItemEventStream()
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local, cloud])
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local.identity, cloud.identity])
         var otherAccount = cloud
         otherAccount.username = "holiday@example.com"
 
@@ -42,7 +42,7 @@ struct ItemEventStreamTrackedItemsTests {
     func itemsWithoutConnections() async {
         let stream = ItemEventStream()
         await stream.setItems(["NotificationItem"], for: "default")
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local])
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local.identity])
 
         #expect(await stream.trackedItems(on: holiday) == ["NotificationItem"])
         #expect(await stream.trackedItems(on: local) == ["NotificationItem", "AussenShellyHT_temperature"])

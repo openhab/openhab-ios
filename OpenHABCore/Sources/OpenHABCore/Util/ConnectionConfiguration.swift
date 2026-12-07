@@ -16,6 +16,15 @@ public struct ConnectionPayload: Codable {
     public var remote: ConnectionConfiguration
 }
 
+/// Which server a connection reaches, and as whom: what makes two connections the same one.
+/// Settings such as the notification user id, notification support or the priority don't, and
+/// can change while the connection is in use.
+public struct ConnectionIdentity: Hashable, Sendable {
+    public let url: String
+    public let username: String
+    public let password: String
+}
+
 public struct ConnectionConfiguration: Hashable, Sendable, Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case url, alwaysSendBasicAuth, ignoreSSL, supportsNotifications, priority, cloudUserId
@@ -149,5 +158,17 @@ public extension ConnectionConfiguration {
 extension ConnectionConfiguration: CustomStringConvertible {
     public var description: String {
         "url: \(url), user: \(username)"
+    }
+}
+
+public extension ConnectionConfiguration {
+    var identity: ConnectionIdentity {
+        ConnectionIdentity(url: url, username: username, password: password)
+    }
+
+    /// Whether a service made for `other` would talk to the server the way one made for this
+    /// does: settings that only matter elsewhere, such as notifications, don't count.
+    func makesSameService(as other: ConnectionConfiguration) -> Bool {
+        identity == other.identity && ignoreSSL == other.ignoreSSL && alwaysSendBasicAuth == other.alwaysSendBasicAuth
     }
 }

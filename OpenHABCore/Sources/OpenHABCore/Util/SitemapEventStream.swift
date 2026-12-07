@@ -30,10 +30,10 @@ public actor SitemapEventStream {
         /// The connections to the servers the sitemap belongs to, or nil for any server. A
         /// sitemap is named by its own server: another server, such as another home's, does not
         /// know it.
-        let servers: Set<ConnectionConfiguration>?
+        let servers: Set<ConnectionIdentity>?
 
         func belongs(to config: ConnectionConfiguration) -> Bool {
-            servers?.contains(config) ?? true
+            servers?.contains(config.identity) ?? true
         }
     }
 
@@ -66,7 +66,7 @@ public actor SitemapEventStream {
     ///   any.
     public func stream(sitemap: String,
                        pageId: String,
-                       servers: Set<ConnectionConfiguration>? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
+                       servers: Set<ConnectionIdentity>? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
         isStopped = false
         let target = Target(sitemap: sitemap, pageId: pageId, servers: servers)
         if currentTarget != target {

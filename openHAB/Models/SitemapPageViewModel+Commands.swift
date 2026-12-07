@@ -109,8 +109,10 @@ extension SitemapPageViewModel {
         }
     }
 
+    /// Sends the queued commands once the tracker is connected and the page has a service of its
+    /// home's connection.
     func flushQueuedCommands() {
-        guard trackerStatus == .connected, !queuedCommands.isEmpty else { return }
+        guard trackerStatus == .connected, openAPIService != nil, !queuedCommands.isEmpty else { return }
         let queued = queuedCommands
         queuedCommands.removeAll()
         for (itemname, queuedCommand) in queued {
@@ -132,7 +134,9 @@ extension SitemapPageViewModel {
     func sendCommand(itemname: String, command: String, origin: CommandSendOrigin) {
         logger.debug("Dispatching command origin=\(origin.rawValue, privacy: .public), item=\(itemname, privacy: .public), command=\(command, privacy: .private(mask: .hash))")
         let version = nextCommandVersion(for: itemname)
-        if trackerStatus != .connected {
+        // Without a service, e.g. while the page waits for its home's connection after an edit,
+        // the command waits too: sending it would do nothing.
+        if trackerStatus != .connected || openAPIService == nil {
             queuedCommands[itemname] = QueuedCommand(command: command, version: version, homeId: homeId)
             setCommandState(.queued, for: itemname)
             return
@@ -148,14 +152,18 @@ extension SitemapPageViewModel {
             setCommandState(.idle, for: itemname)
             return
         }
+        guard let service = openAPIService else {
+            logger.info("No service for the command to \(itemname, privacy: .public)")
+            handleCommandFailure(for: itemname, version: version, errorDescription: SitemapPageError.noActiveConnection.localizedDescription)
+            return
+        }
         setCommandState(.sending, for: itemname)
         let deviceId = UIDevice.current.identifierForVendor?.uuidString
         let sourcePrefix = pageId.isEmpty ? nil : "org.openhab.ui.basic$\(defaultSitemap):\(pageId)"
-        let service = openAPIService
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await service?.sendItemCommand(
+                try await service.sendItemCommand(
                     itemname: itemname,
                     command: command,
                     sourcePrefix: sourcePrefix,

@@ -156,7 +156,7 @@ struct SitemapEventStreamTests {
         }
         await stream.updateConnection(connection("http://local"))
         let consumer = Task {
-            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [config("http://local"), config("http://remote")]) {}
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [config("http://local").identity, config("http://remote").identity]) {}
         }
         defer { consumer.cancel() }
         try await waitUntil { await service.requests == 1 }
@@ -178,7 +178,7 @@ struct SitemapEventStreamTests {
         }
         await stream.updateConnection(connection("http://local"))
         let consumer = Task {
-            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [config("http://local"), config("http://remote")]) {}
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [config("http://local").identity, config("http://remote").identity]) {}
         }
         defer { consumer.cancel() }
         try await waitUntil { await service.requests == 1 }
@@ -196,7 +196,7 @@ struct SitemapEventStreamTests {
         let home = config("https://myopenhab.org", account: "me@example.com")
         await stream.updateConnection(ConnectionInfo(configuration: home, version: 3))
         let consumer = Task {
-            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [home]) {}
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [home.identity]) {}
         }
         defer { consumer.cancel() }
         try await waitUntil { await service.requests == 1 }

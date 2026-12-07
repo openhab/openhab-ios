@@ -200,7 +200,6 @@ struct SitemapPageViewModelHomeSwitchTests {
         let before = try home(id: id, sitemap: "myHome", local: "http://home.local", account: "old")
         let after = try home(id: id, sitemap: "myHome", local: "http://home.local", account: "new")
         vm.applyHomePreferences(before)
-        vm.openHABRootUrl = "http://home.local"
         vm.handleActiveConnectionChange(local(of: before))
         for _ in 0 ..< 100 where vm.serviceConfiguration == nil {
             try await Task.sleep(for: .milliseconds(10))
@@ -216,6 +215,20 @@ struct SitemapPageViewModelHomeSwitchTests {
         }
 
         #expect(vm.serviceConfiguration == after.localConnectionConfig)
+    }
+
+    @Test("A command without a service fails instead of showing success")
+    func commandWithoutServiceFails() throws {
+        let vm = makeViewModel()
+        let myHome = try home(sitemap: "myHome", local: "http://home.local")
+        vm.applyHomePreferences(myHome)
+
+        vm.sendCommandNow(itemname: "Light", command: "ON", version: vm.nextCommandVersion(for: "Light"), homeId: myHome.id)
+
+        guard case .failed = vm.commandStates["Light"] else {
+            Issue.record("Expected a failed command, got \(String(describing: vm.commandStates["Light"]))")
+            return
+        }
     }
 
     /// A root page view model that starts no observers, so only the preferences a test applies count.
