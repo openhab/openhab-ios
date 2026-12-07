@@ -673,8 +673,14 @@ public extension NetworkTracker {
         return service
     }
 
-    func send(to item: OpenHABItem, command: String, sourcePrefix: String? = nil, deviceId: String? = nil) async throws {
-        try await send(to: item.name, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
+    /// Sends a command over the active connection. An item is one home's: pass the home's
+    /// connections as `servers`, so the command never reaches another home's item of that name.
+    func send(to item: OpenHABItem,
+              command: String,
+              sourcePrefix: String? = nil,
+              deviceId: String? = nil,
+              onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws {
+        try await send(to: item.name, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId, onAnyOf: servers)
     }
 
     /// Retries once after revalidating the connection on two transient failure kinds:
@@ -693,9 +699,13 @@ public extension NetworkTracker {
         }
     }
 
-    func send(to item: String, command: String, sourcePrefix: String? = nil, deviceId: String? = nil) async throws {
+    func send(to item: String,
+              command: String,
+              sourcePrefix: String? = nil,
+              deviceId: String? = nil,
+              onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws {
         try await withClientErrorRetry {
-            try await service().sendItemCommand(itemname: item, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
+            try await service(onAnyOf: servers).sendItemCommand(itemname: item, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
         }
     }
 

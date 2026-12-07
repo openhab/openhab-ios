@@ -141,6 +141,13 @@ public final class WidgetCommandDispatcher {
         send(state.commandString, for: widget, policy: .immediate, fallbackItem: fallbackItem)
     }
 
+    /// Cancels every command still waiting for its debounce, e.g. of a home that is no longer active.
+    @MainActor
+    public func cancelAllPending() {
+        pendingTasks.values.forEach { $0.cancel() }
+        pendingTasks.removeAll()
+    }
+
     @MainActor
     public func cancelPending(for widget: OpenHABWidget, key: String? = nil) {
         let taskKey = commandKey(for: widget, key: key)

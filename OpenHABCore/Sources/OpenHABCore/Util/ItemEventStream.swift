@@ -69,12 +69,21 @@ public actor EventStream<Event: Sendable> {
         let servers: Set<ConnectionConfiguration>?
     }
 
-    /// What the server's "ready" gave one connection: the id of its item list, the service the
-    /// connection runs on, and the connection's configuration. The id is only valid there.
+    /// The server closed the stream.
+    private struct StreamEnded: LocalizedError {
+        var errorDescription: String? {
+            "The server closed the item event stream"
+        }
+    }
+
+    /// What the server's "ready" gave one listen attempt: the id of its item list, the service the
+    /// connection runs on, and the connection's configuration. The id is only valid there, and
+    /// only while that attempt's stream is open.
     private struct Session {
         let id: String
         let service: OpenAPIService
         let config: ConnectionConfiguration
+        let attempt: UUID
     }
 
     private var trackedItemsByNamespace: [String: TrackedItems] = [:]
@@ -197,12 +206,17 @@ public actor EventStream<Event: Sendable> {
         let maxBackoff: TimeInterval = 30
 
         while !Task.isCancelled {
+            // The session ends with the stream of the attempt that opened it, however it ends: a
+            // retry on the same connection gets a new one from its own "ready".
+            let attempt = UUID()
+            defer { endSession(of: attempt) }
             do {
                 let service = try OpenAPIService(connectionConfiguration: config, serviceConfiguration: .sse)
                 let response = try await service.initNewStateTacker()
                 let eventStream = try response.ok.body.text_event_hyphen_stream.asDecodedServerSentEvents()
                 broadcast(.connected)
                 lastEventTime = .now
+                backoff = 1
 
                 let watchdog = Task { [weak self] in
                     while !Task.isCancelled {
@@ -221,7 +235,7 @@ public actor EventStream<Event: Sendable> {
                         guard !Task.isCancelled else { return }
                         if case let .ready(id, _) = rawMessage {
                             // The session is this listener's own: its id, service and connection.
-                            session = Session(id: id, service: service, config: config)
+                            session = Session(id: id, service: service, config: config, attempt: attempt)
                             Task { await self.sendTrackedItemsIfPossible() }
                         }
                         if let message = rawMessage as? Event {
@@ -229,12 +243,16 @@ public actor EventStream<Event: Sendable> {
                         }
                     }
                 }
-                // if we get here we have lost the connection
-                throw CancellationError()
+                // The stream ended. Cancelled, the listener has been replaced; otherwise the
+                // server closed it, and the listener connects again like after any other loss.
+                guard !Task.isCancelled else { return }
+                throw StreamEnded()
             } catch is CancellationError {
                 // normal cleanup, just return
                 return
             } catch {
+                // Before the backoff: the stream is gone, and with it the session's id.
+                endSession(of: attempt)
                 broadcast(.disconnected(error))
                 // give a little time before we try connecting again
                 Logger.restAPI.error("SSE error: \(error.localizedDescription, privacy: .public) – retrying in \(backoff, privacy: .public)s")
@@ -242,6 +260,11 @@ public actor EventStream<Event: Sendable> {
                 backoff = min(backoff * 2, maxBackoff)
             }
         }
+    }
+
+    private func endSession(of attempt: UUID) {
+        guard session?.attempt == attempt else { return }
+        session = nil
     }
 
     /// Reconnects if no SSE events have been received for 30 seconds.
@@ -319,7 +342,7 @@ extension EventStream {
     func startSession(id: String, on config: ConnectionConfiguration) {
         guard let service = try? OpenAPIService(connectionConfiguration: config, serviceConfiguration: .sse) else { return }
         currentConfig = config
-        session = Session(id: id, service: service, config: config)
+        session = Session(id: id, service: service, config: config, attempt: UUID())
     }
 }
 #endif

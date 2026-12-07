@@ -65,6 +65,9 @@ enum PageUpdateOrigin: String {
 struct QueuedCommand {
     let command: String
     let version: Int
+    /// The home whose page the command came from: an item of the same name in another home is
+    /// another item.
+    let homeId: UUID?
 }
 
 struct WidgetMappingKey: Equatable {

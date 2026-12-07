@@ -29,12 +29,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     // Retained across SSE restarts so page refreshes don't need a full stream teardown.
     private var currentPage: OpenHABPage?
     private var currentService: OpenAPIService?
+    /// The connection `currentService` is of: the home's active one, followed on failover.
+    private var currentConfiguration: ConnectionConfiguration?
     // Tracks the buttons currently on screen, keyed by widgetId, so updateTemplate can mutate
     // existing CPGridButton instances in place (iOS 26+) instead of replacing the whole array —
     // CPGridTemplate.updateGridButtons(_:) resets CarPlay's focused button, so avoiding it when
     // only a button's state (not the widget set/order) changed keeps focus on the pressed button.
     private var gridButtonsByWidgetId: [String: CPGridButton] = [:]
     private var gridButtonOrder: [String] = []
+    /// Counts the stream's starts. Each start is for one home, its connection and its sitemap:
+    /// fetches, pages and buttons of an earlier start are of another, and are dropped.
+    private var streamGeneration = 0
 
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene,
                                   didConnect interfaceController: CPInterfaceController) {
@@ -58,6 +63,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         currentGridTemplate = nil
         currentPage = nil
         currentService = nil
+        currentConfiguration = nil
         Logger.carPlay.info("CarPlay scene disconnected")
     }
 
@@ -65,7 +71,24 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     private func startStreaming() {
         streamTask?.cancel()
-        streamTask = Task { [weak self] in await self?.runStream() }
+        refreshTask?.cancel()
+        refreshTask = nil
+        // The buttons on screen act on the previous start's home and service: they stop acting
+        // now, and the next page builds new ones instead of updating them in place.
+        streamGeneration += 1
+        currentPage = nil
+        currentService = nil
+        currentConfiguration = nil
+        gridButtonsByWidgetId.removeAll()
+        gridButtonOrder = []
+        let generation = streamGeneration
+        streamTask = Task { [weak self] in await self?.runStream(generation: generation) }
+    }
+
+    /// Whether `generation` is the running stream's, and the task that asks hasn't been cancelled.
+    @MainActor
+    private func isCurrent(_ generation: Int) -> Bool {
+        generation == streamGeneration && !Task.isCancelled
     }
 
     private func startObservingPreferences() {
@@ -96,7 +119,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     @MainActor
-    private func runStream() async {
+    private func runStream(generation: Int) async {
         let prefs = await Preferences.shared.currentHomePreferences
         await NetworkTracker.shared.startTracking(for: prefs)
         // The sitemap is this home's: right after a home switch the connection can still be to
@@ -109,6 +132,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let sitemapName = prefs.sitemapForCarPlay
         guard !sitemapName.isEmpty else {
             Logger.carPlay.info("CarPlay: no sitemap configured")
+            // The grid is no longer on screen: the next page must install a new one, not update
+            // this one in place behind the placeholder.
+            currentGridTemplate = nil
             interfaceController?.setRootTemplate(
                 placeholderTemplate(message: String(localized: "carplay_not_configured_detail")),
                 animated: false, completion: nil
@@ -118,18 +144,20 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         do {
             let service = try OpenAPIService(connectionConfiguration: connection.configuration)
             currentService = service
+            currentConfiguration = connection.configuration
 
             guard let page = try await service.pollDataForPage(
                 sitemapname: sitemapName, pageId: "", longPolling: false
-            ) else { return }
+            ), isCurrent(generation) else { return }
             currentPage = page
-            updateTemplate(page: page, service: service)
+            updateTemplate(page: page, generation: generation)
 
             let serverProps = try? await service.getRoot()
+            guard isCurrent(generation) else { return }
             if serverProps?.hasSseSupport() == true {
-                await runSSE(sitemapName: sitemapName, connection: connection, servers: prefs.serverConnections)
+                await runSSE(sitemapName: sitemapName, connection: connection, servers: prefs.serverConnections, generation: generation)
             } else {
-                await runLongPoll(sitemapName: sitemapName, pageId: page.pageId, service: service)
+                await runLongPoll(sitemapName: sitemapName, pageId: page.pageId, service: service, generation: generation)
             }
         } catch {
             Logger.carPlay.error("CarPlay stream error: \(error)")
@@ -137,7 +165,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     @MainActor
-    private func runSSE(sitemapName: String, connection: ConnectionInfo, servers: Set<ConnectionConfiguration>) async {
+    private func runSSE(sitemapName: String,
+                        connection: ConnectionInfo,
+                        servers: Set<ConnectionConfiguration>,
+                        generation: Int) async {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connection)
         let pageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
         // Only the home's servers know the sitemap: the stream doesn't follow a switch to another home's.
@@ -152,9 +183,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             switch msg {
             case .connected:
                 Logger.carPlay.info("CarPlay SSE connected")
+                // The stream follows the home's active connection, e.g. to the cloud when the
+                // phone leaves Wi-Fi: refreshes and buttons go there too.
+                if await followActiveConnection(servers: servers, generation: generation) {
+                    needsRefreshOnReconnect = true
+                }
                 if needsRefreshOnReconnect {
                     needsRefreshOnReconnect = false
-                    schedulePageRefresh(sitemapName: sitemapName)
+                    schedulePageRefresh(sitemapName: sitemapName, generation: generation)
                 }
             case let .disconnected(error):
                 needsRefreshOnReconnect = true
@@ -162,28 +198,44 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     Logger.carPlay.warning("CarPlay SSE disconnected: \(error)")
                 }
             case let .event(message):
-                handleSseMessage(message, sitemapName: sitemapName)
+                guard isCurrent(generation) else { break }
+                handleSseMessage(message, sitemapName: sitemapName, generation: generation)
             }
         }
     }
 
+    /// Moves `currentService` to the tracker's active connection when it is another of the
+    /// home's `servers`. Returns whether it moved.
     @MainActor
-    private func handleSseMessage(_ message: SitemapEventMessage, sitemapName: String) {
+    private func followActiveConnection(servers: Set<ConnectionConfiguration>, generation: Int) async -> Bool {
+        guard let active = await NetworkTracker.shared.activeConnection?.configuration,
+              isCurrent(generation),
+              active != currentConfiguration,
+              servers.contains(active),
+              let service = try? OpenAPIService(connectionConfiguration: active) else { return false }
+        Logger.carPlay.info("CarPlay: following the home's active connection")
+        currentService = service
+        currentConfiguration = active
+        return true
+    }
+
+    @MainActor
+    private func handleSseMessage(_ message: SitemapEventMessage, sitemapName: String, generation: Int) {
         switch message {
         case .alive:
             break
         case .sitemapChanged:
             Logger.carPlay.info("CarPlay SSE: sitemap changed, refreshing page")
             // Refresh page content only — do not restart the SSE stream.
-            schedulePageRefresh(sitemapName: sitemapName)
+            schedulePageRefresh(sitemapName: sitemapName, generation: generation)
         case let .widget(event):
-            guard let page = currentPage, let service = currentService else { return }
+            guard let page = currentPage, currentService != nil else { return }
             switch page.apply(event: event) {
             case .applied:
-                updateTemplate(page: page, service: service)
+                updateTemplate(page: page, generation: generation)
             case .requiresPageReload, .notFound:
                 Logger.carPlay.info("CarPlay SSE: widget \(event.widgetId ?? "") requires reload")
-                schedulePageRefresh(sitemapName: sitemapName)
+                schedulePageRefresh(sitemapName: sitemapName, generation: generation)
             case .unchanged:
                 break
             }
@@ -194,37 +246,39 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// Refreshes `currentPage` from the server and updates the template without restarting the SSE stream.
     /// Cancels any in-flight refresh so rapid events coalesce into a single fetch.
-    private func schedulePageRefresh(sitemapName: String) {
+    private func schedulePageRefresh(sitemapName: String, generation: Int) {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
-            await refreshPage(sitemapName: sitemapName)
+            await refreshPage(sitemapName: sitemapName, generation: generation)
         }
     }
 
+    /// Fetches the page again over the service of the stream start `generation`, and shows it only
+    /// if that start is still the running one.
     @MainActor
-    private func refreshPage(sitemapName: String) async {
-        guard let service = currentService else { return }
+    private func refreshPage(sitemapName: String, generation: Int) async {
+        guard isCurrent(generation), let service = currentService else { return }
         do {
             guard let page = try await service.pollDataForPage(
                 sitemapname: sitemapName, pageId: "", longPolling: false
-            ) else { return }
+            ), isCurrent(generation) else { return }
             currentPage = page
-            updateTemplate(page: page, service: service)
+            updateTemplate(page: page, generation: generation)
         } catch {
             Logger.carPlay.error("CarPlay page refresh error: \(error)")
         }
     }
 
     @MainActor
-    private func runLongPoll(sitemapName: String, pageId: String, service: OpenAPIService) async {
+    private func runLongPoll(sitemapName: String, pageId: String, service: OpenAPIService, generation: Int) async {
         Logger.carPlay.info("CarPlay using long-poll for \(sitemapName)")
         do {
             for try await event in SitemapPageLoader.stream(sitemapName: sitemapName, pageId: pageId, service: service) {
-                guard !Task.isCancelled else { break }
+                guard isCurrent(generation) else { break }
                 if case let .longPoll(page, _) = event {
                     currentPage = page
-                    updateTemplate(page: page, service: service)
+                    updateTemplate(page: page, generation: generation)
                 }
             }
         } catch {
@@ -235,7 +289,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     // MARK: - Template building
 
     @MainActor
-    private func updateTemplate(page: OpenHABPage, service: OpenAPIService) {
+    private func updateTemplate(page: OpenHABPage, generation: Int) {
         let widgets = Array(
             page.widgets
                 .filter { $0.visibility && isCarPlayCompatible($0) }
@@ -253,10 +307,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let title = page.title.isEmpty ? "openHAB" : "openHAB – \(page.title)"
         let newOrder = widgets.map(\.widgetId)
 
+        // A restart clears the buttons' order, so buttons of another home or service, whose
+        // handlers act on those, are never updated in place.
         if #available(iOS 26.0, *),
            let existing = currentGridTemplate,
            newOrder == gridButtonOrder {
-            // Same buttons, same order — update each in place so CarPlay doesn't reset focus.
+            // Same buttons, same order, same start — update each in place so CarPlay doesn't reset focus.
             existing.updateTitle(title)
             for widget in widgets {
                 guard let button = gridButtonsByWidgetId[widget.widgetId] else { continue }
@@ -267,7 +323,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
 
         // Button set/order changed, or pre-iOS 26 — full rebuild (resets CarPlay's focus).
-        let buttons = widgets.map { makeGridButton(for: $0, service: service) }
+        let buttons = widgets.map { makeGridButton(for: $0, generation: generation) }
         gridButtonOrder = newOrder
         gridButtonsByWidgetId = Dictionary(zip(newOrder, buttons)) { first, _ in
             first
@@ -353,11 +409,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return CGSize(width: 80, height: 80)
     }
 
-    private func makeGridButton(for widget: OpenHABWidget, service: OpenAPIService) -> CPGridButton {
+    /// A button for `widget` of the stream start `generation`. It acts only while that start is
+    /// the running one: after a restart, e.g. a home switch, it would act on the previous home.
+    /// It sends over the start's service as it is when tapped, which follows the home's active
+    /// connection.
+    private func makeGridButton(for widget: OpenHABWidget, generation: Int) -> CPGridButton {
         let ds = widget.displayState
         let image = sfSymbol(for: widget)
-        return CPGridButton(titleVariants: [ds.labelText], image: image) { _ in
-            Task {
+        return CPGridButton(titleVariants: [ds.labelText], image: image) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, generation == self.streamGeneration, let service = self.currentService else {
+                    Logger.carPlay.info("CarPlay: ignoring a button of a previous page")
+                    return
+                }
                 guard let name = widget.item?.name else { return }
                 // Resolve press/release source: single mapping takes precedence over widget-level fields
                 let pressCommand: String?

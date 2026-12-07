@@ -13,9 +13,21 @@ import OpenHABCore
 import os.log
 import SwiftUI
 
+/// A link to a page of a home's sitemap. The home goes with the link from the moment it is made:
+/// a destination built after a home switch must not pair the page with the next home.
+struct LinkedPageLink: Hashable {
+    let page: OpenHABPage
+    let homeId: UUID?
+    /// The sitemap of the page the link is on: the linked page id is only valid there.
+    let sitemap: String?
+}
+
 /// A wrapper view that handles linkedPage navigation for widgets
 struct WidgetRowView: View {
     @ObservedObject var widget: OpenHABWidget
+    /// The home and sitemap of the page the row is on.
+    let homeId: UUID?
+    let sitemap: String?
     @Environment(AppSettings.self) var settings
 
     private var refreshToken: String {
@@ -25,7 +37,7 @@ struct WidgetRowView: View {
 
     var body: some View {
         if let linkedPage = widget.linkedPage {
-            NavigationLink(value: linkedPage) {
+            NavigationLink(value: LinkedPageLink(page: linkedPage, homeId: homeId, sitemap: sitemap)) {
                 WidgetRowFactory.make(widget: widget, settings: settings)
                     .id(refreshToken)
             }
@@ -43,6 +55,9 @@ struct WidgetRowView: View {
 /// its page handling, on every evaluation.
 private struct LinkedSitemapPageView: View {
     let linkedPage: OpenHABPage
+    /// The home and sitemap of the page the link is on.
+    let homeId: UUID?
+    let sitemap: String?
     @State private var viewModel: UserData?
 
     var body: some View {
@@ -50,7 +65,7 @@ private struct LinkedSitemapPageView: View {
             SitemapPageView(viewModel: viewModel, isRoot: false)
         } else {
             Color.clear
-                .onAppear { viewModel = UserData(linkedPage: linkedPage) }
+                .onAppear { viewModel = UserData(linkedPage: linkedPage, homeId: homeId, sitemap: sitemap) }
         }
     }
 }
@@ -68,8 +83,8 @@ struct SitemapPageView: View {
         if isRoot {
             NavigationStack {
                 followedPageContent
-                    .navigationDestination(for: OpenHABPage.self) { linkedPage in
-                        LinkedSitemapPageView(linkedPage: linkedPage)
+                    .navigationDestination(for: LinkedPageLink.self) { link in
+                        LinkedSitemapPageView(linkedPage: link.page, homeId: link.homeId, sitemap: link.sitemap)
                             .environment(settings)
                     }
             }
@@ -116,7 +131,7 @@ struct SitemapPageView: View {
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(viewModel.visibleWidgets) { widget in
-                            WidgetRowView(widget: widget)
+                            WidgetRowView(widget: widget, homeId: viewModel.shownPageHomeId, sitemap: viewModel.shownPageSitemap)
                                 .id(widget.widgetId)
                         }
 

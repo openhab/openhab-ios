@@ -38,4 +38,21 @@ struct WidgetCommandDispatcherTests {
 
         #expect(callCount == 0)
     }
+
+    @Test("Cancelling all pending commands drops the debounced ones, e.g. of a previous home")
+    func cancelAllPendingDropsDebouncedCommands() async throws {
+        let dispatcher = WidgetCommandDispatcher()
+        var received: [String] = []
+        dispatcher.send("ON", for: "Light", policy: .debounce(.milliseconds(50))) { itemname, _ in
+            received.append(itemname)
+        }
+        dispatcher.send("50", for: "Dimmer", policy: .debounce(.milliseconds(50))) { itemname, _ in
+            received.append(itemname)
+        }
+
+        dispatcher.cancelAllPending()
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(received.isEmpty)
+    }
 }

@@ -41,6 +41,9 @@ class SitemapPageViewModel: ObservableObject {
     var openAPIService: OpenAPIService?
     private var activeConnectionInfo: ConnectionInfo?
     var serverProperties: OpenHABServerProperties?
+    /// The connection `openAPIService` and `serverProperties` are of. Two homes can share a
+    /// server URL, so it is the whole configuration, credentials included.
+    private(set) var serviceConfiguration: ConnectionConfiguration?
     private var pageHandlingTask: Task<Void, Never>?
     var sseStreamTask: Task<Void, Never>?
     private var foregroundRefreshTask: Task<Void, Never>?
@@ -79,7 +82,7 @@ class SitemapPageViewModel: ObservableObject {
     private var rowInputRebuildTask: Task<Void, Never>?
     /// The current home and the connections to its servers, from the preferences stream; nil
     /// until it first reports. The sitemap is the home's, so only its servers are asked for it.
-    private var homeId: UUID?
+    private(set) var homeId: UUID?
     private(set) var homeServers: Set<ConnectionConfiguration>?
     /// Whether page handling was put off because the home was not known yet.
     private(set) var isWaitingForHome = false
@@ -345,7 +348,15 @@ extension SitemapPageViewModel {
     func applyHomePreferences(_ prefs: HomePreferences) {
         let homeWasKnown = homeId != nil
         let homeDidChange = homeWasKnown && homeId != prefs.id
+        // The home's connections were edited in place, e.g. its credentials: the page's service
+        // is of a connection the home no longer has. Only the page on screen restarts; another
+        // replaces its service when it is shown again.
+        let serviceIsStale = !homeDidChange && isPageVisibleForRefresh
+            && serviceConfiguration.map { !prefs.serverConnections.contains($0) } ?? false
 
+        if homeDidChange {
+            discardCommandsOfPreviousHome()
+        }
         if isLinkedPage {
             guard !hasLeftHome else { return }
             if homeDidChange {
@@ -357,6 +368,8 @@ extension SitemapPageViewModel {
             homeServers = prefs.serverConnections
             if !homeWasKnown, isWaitingForHome {
                 startPageHandling(forceRestart: true, reason: "home-known")
+            } else if serviceIsStale {
+                startPageHandling(forceRestart: true, reason: "connections-edited")
             }
             return
         }
@@ -380,11 +393,15 @@ extension SitemapPageViewModel {
             pendingLinkedPageNavigation = nil
             currentPage = nil
             rebuildRowInputs()
-        } else {
-            guard !newSitemap.isEmpty, newSitemap != defaultSitemap else { return }
+        } else if !newSitemap.isEmpty, newSitemap != defaultSitemap {
             defaultSitemap = newSitemap
+        } else if !serviceIsStale {
+            return
         }
-        startPageHandling(forceRestart: true, reason: homeDidChange ? "home-switched" : "settings-updated")
+        // A restart with edited connections waits for the home's new one if it isn't active yet,
+        // and replaces the service, which is of a connection the home no longer has.
+        let reason = homeDidChange ? "home-switched" : serviceIsStale ? "connections-edited" : "settings-updated"
+        startPageHandling(forceRestart: true, reason: reason)
     }
 
     /// Whether `connection` is one of the current home's, credentials included: two homes can
@@ -418,6 +435,7 @@ extension SitemapPageViewModel {
         // Both belong to the other server.
         openAPIService = nil
         serverProperties = nil
+        serviceConfiguration = nil
         error = nil
         isLoading = currentPage == nil
         isUpdating = false
@@ -569,7 +587,7 @@ extension SitemapPageViewModel {
             diagnostics.beginServiceSetup(connection: activeConnection.configuration)
             try setupServiceIfNeeded(activeConnection: activeConnection, forceRecreate: recreateService)
             if serverProperties == nil {
-                serverProperties = try? await openAPIService?.getRoot()
+                await loadServerProperties()
             }
             // A home switch while this run waited replaced the sitemap name and cancelled the
             // run: going on would ask this run's server, the previous home's, for the new name.
@@ -700,13 +718,35 @@ extension SitemapPageViewModel {
         return activeConnection
     }
 
+    /// Makes sure the service is the one of `activeConnection`: a service kept from another
+    /// connection, e.g. the previous home's, would ask that one's server.
     private func setupServiceIfNeeded(activeConnection: ConnectionInfo, forceRecreate: Bool = false) throws {
-        if forceRecreate || openAPIService == nil {
-            openAPIService = try makeSitemapService(for: activeConnection)
+        if forceRecreate || openAPIService == nil || serviceConfiguration != activeConnection.configuration {
+            try useService(for: activeConnection)
             if forceRecreate {
                 logger.info("Recreated OpenAPIService for fresh sitemap polling")
             }
         }
+    }
+
+    /// Makes the service of `connection`, and forgets the properties of the previous
+    /// connection's server when it was another.
+    private func useService(for connection: ConnectionInfo) throws {
+        let service = try makeSitemapService(for: connection)
+        if serviceConfiguration != connection.configuration {
+            serverProperties = nil
+        }
+        openAPIService = service
+        serviceConfiguration = connection.configuration
+    }
+
+    /// Fetches the server properties of the current service, and keeps them only if the service
+    /// is still of the same connection when they arrive.
+    private func loadServerProperties() async {
+        guard let service = openAPIService, let configuration = serviceConfiguration else { return }
+        let properties = try? await service.getRoot()
+        guard serviceConfiguration == configuration else { return }
+        serverProperties = properties
     }
 
     private func scheduleLongPollUIUpdate(page: OpenHABPage, runID: UUID) {
@@ -945,8 +985,8 @@ extension SitemapPageViewModel {
         }
 
         activeConnectionInfo = activeConnection
-        openAPIService = try makeSitemapService(for: activeConnection)
-        serverProperties = try? await openAPIService?.getRoot()
+        try useService(for: activeConnection)
+        await loadServerProperties()
     }
 
     private func loadCurrentPage() async throws {
@@ -1098,9 +1138,11 @@ extension SitemapPageViewModel {
             return
         }
 
-        // Skip if already connected to this URL — avoids restarting long-polling
-        // when the NetworkTracker re-evaluates to the same connection
+        // Skip if already on this connection — avoids restarting long-polling when the
+        // NetworkTracker re-evaluates to the same connection. A connection to the same URL with
+        // other credentials, e.g. after an edit, is another connection.
         let connectionDidChange = openHABRootUrl != activeConnection.configuration.url
+            || (serviceConfiguration != nil && serviceConfiguration != activeConnection.configuration)
         let hasRunningPageTask = pageHandlingTask != nil && pageHandlingTask?.isCancelled == false
         let networkStatusDidChange = pageNetworkStatusChanged()
         guard connectionDidChange || (networkStatusDidChange && !hasRunningPageTask) else {
@@ -1133,9 +1175,9 @@ extension SitemapPageViewModel {
     }
 
     private func handleActiveConnection(_ connection: ConnectionInfo) async {
-        let previousURL = activeConnectionInfo?.configuration.url
         let newURL = connection.configuration.url
-        let connectionDidChange = previousURL != newURL
+        // Credentials included: the same URL with others is another connection.
+        let connectionDidChange = activeConnectionInfo?.configuration != connection.configuration
 
         // Save the active connection information
         activeConnectionInfo = connection
@@ -1147,8 +1189,8 @@ extension SitemapPageViewModel {
 
         do {
             // Setup the OpenAPI service based on the new connection
-            openAPIService = try makeSitemapService(for: connection)
-            serverProperties = try? await openAPIService?.getRoot()
+            try useService(for: connection)
+            await loadServerProperties()
             // Restart when connection changed, or when polling is currently inactive.
             let shouldRestart = connectionDidChange
                 || pageHandlingTask == nil

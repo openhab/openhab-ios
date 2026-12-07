@@ -448,6 +448,26 @@ struct NetworkTrackerWaitForServersTests {
         await tracker.stopTracking()
     }
 
+    @Test("Doesn't send a command over a connection that isn't one of the given ones")
+    func sendSkipsOtherConnection() async {
+        let service = MockOpenAPIService(returnedVersion: 8)
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { _ in service },
+            failureTracker: ConnectionFailureTracker(),
+            timeout: 1
+        )
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
+        #expect(await tracker.waitForActiveConnection() != nil)
+        var otherAccount = defaultMockConfig
+        otherAccount.username = "holiday@example.com"
+
+        await #expect(throws: NetworkTrackerError.self) {
+            try await tracker.send(to: "Light", command: "ON", onAnyOf: [otherAccount])
+        }
+        await tracker.stopTracking()
+    }
+
     @Test("Doesn't return a connection to the same URL with another account, e.g. a shared cloud")
     func skipsConnectionWithOtherAccount() async {
         let tracker = NetworkTracker(

@@ -81,6 +81,8 @@ struct SitemapPageViewModelHomeSwitchTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(vm.openAPIService != nil)
+        // The service is the new connection's, not one kept from the connection it waited out.
+        #expect(vm.serviceConfiguration == after.localConnectionConfig)
     }
 
     @Test("A home switch takes the new home's sitemap and drops the old home's page")
@@ -164,6 +166,56 @@ struct SitemapPageViewModelHomeSwitchTests {
 
         #expect(vm.hasLeftHome)
         #expect(vm.openAPIService == nil)
+    }
+
+    @Test("A command queued while the previous home was offline is dropped on a home switch")
+    func queuedCommandDroppedOnHomeSwitch() throws {
+        let vm = makeViewModel()
+        try vm.applyHomePreferences(home(sitemap: "myHome", local: "http://home.local"))
+        vm.sendCommand(itemname: "Light", command: "ON", origin: .command)
+        #expect(vm.queuedCommands["Light"] != nil)
+
+        try vm.applyHomePreferences(home(sitemap: "holiday", local: "http://holiday.local"))
+
+        #expect(vm.queuedCommands.isEmpty)
+        #expect(vm.commandStates["Light"] == nil)
+    }
+
+    @Test("A command of the previous home's page isn't sent once the next home is the page's")
+    func commandOfPreviousHomeNotSent() throws {
+        let vm = makeViewModel()
+        let myHome = try home(sitemap: "myHome", local: "http://home.local")
+        vm.applyHomePreferences(myHome)
+        try vm.applyHomePreferences(home(sitemap: "holiday", local: "http://holiday.local"))
+
+        vm.sendCommandNow(itemname: "Light", command: "ON", version: vm.nextCommandVersion(for: "Light"), homeId: myHome.id)
+
+        #expect(vm.commandStates["Light"] == nil)
+    }
+
+    @Test("An in-place edit of the home's credentials restarts the page on screen")
+    func editedCredentialsRestartVisiblePage() async throws {
+        let vm = makeViewModel()
+        let id = UUID()
+        let before = try home(id: id, sitemap: "myHome", local: "http://home.local", account: "old")
+        let after = try home(id: id, sitemap: "myHome", local: "http://home.local", account: "new")
+        vm.applyHomePreferences(before)
+        vm.openHABRootUrl = "http://home.local"
+        vm.handleActiveConnectionChange(local(of: before))
+        for _ in 0 ..< 100 where vm.serviceConfiguration == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(vm.serviceConfiguration == before.localConnectionConfig)
+        vm.markAppeared()
+
+        vm.applyHomePreferences(after)
+        // The new credentials' connection has the same URL: it is a change all the same.
+        vm.handleActiveConnectionChange(local(of: after))
+        for _ in 0 ..< 100 where vm.serviceConfiguration != after.localConnectionConfig {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(vm.serviceConfiguration == after.localConnectionConfig)
     }
 
     /// A root page view model that starts no observers, so only the preferences a test applies count.

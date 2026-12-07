@@ -115,29 +115,47 @@ extension SitemapPageViewModel {
         queuedCommands.removeAll()
         for (itemname, queuedCommand) in queued {
             guard commandStateVersions[itemname] == queuedCommand.version else { continue }
-            sendCommandNow(itemname: itemname, command: queuedCommand.command, version: queuedCommand.version)
+            sendCommandNow(itemname: itemname, command: queuedCommand.command, version: queuedCommand.version, homeId: queuedCommand.homeId)
         }
+    }
+
+    /// Drops the commands of the previous home's page on a home switch: those still waiting for
+    /// their debounce, and those queued while it was offline.
+    func discardCommandsOfPreviousHome() {
+        commandDispatcher.cancelAllPending()
+        for itemname in queuedCommands.keys {
+            setCommandState(.idle, for: itemname)
+        }
+        queuedCommands.removeAll()
     }
 
     func sendCommand(itemname: String, command: String, origin: CommandSendOrigin) {
         logger.debug("Dispatching command origin=\(origin.rawValue, privacy: .public), item=\(itemname, privacy: .public), command=\(command, privacy: .private(mask: .hash))")
         let version = nextCommandVersion(for: itemname)
         if trackerStatus != .connected {
-            queuedCommands[itemname] = QueuedCommand(command: command, version: version)
+            queuedCommands[itemname] = QueuedCommand(command: command, version: version, homeId: homeId)
             setCommandState(.queued, for: itemname)
             return
         }
-        sendCommandNow(itemname: itemname, command: command, version: version)
+        sendCommandNow(itemname: itemname, command: command, version: version, homeId: homeId)
     }
 
-    func sendCommandNow(itemname: String, command: String, version: Int) {
+    /// Sends a command of the page of `homeId`, only while that home is the page's, and over the
+    /// service of its connection taken now, not when the request runs.
+    func sendCommandNow(itemname: String, command: String, version: Int, homeId commandHomeId: UUID?) {
+        guard commandHomeId == homeId, !hasLeftHome else {
+            logger.info("Dropping command to \(itemname, privacy: .public): its page is of another home")
+            setCommandState(.idle, for: itemname)
+            return
+        }
         setCommandState(.sending, for: itemname)
         let deviceId = UIDevice.current.identifierForVendor?.uuidString
         let sourcePrefix = pageId.isEmpty ? nil : "org.openhab.ui.basic$\(defaultSitemap):\(pageId)"
+        let service = openAPIService
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await openAPIService?.sendItemCommand(
+                try await service?.sendItemCommand(
                     itemname: itemname,
                     command: command,
                     sourcePrefix: sourcePrefix,

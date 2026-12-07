@@ -15,6 +15,32 @@ import OpenHABCore
 import os.log
 import SwiftUI
 
+/// The active home and its connections, credentials included, as the iPhone sent them.
+struct HomeConnections: Equatable {
+    let id: UUID?
+    let servers: Set<ConnectionConfiguration>?
+    let local: ConnectionConfiguration?
+    let remote: ConnectionConfiguration?
+
+    init(home: HomePreferences?, local: ConnectionConfiguration?, remote: ConnectionConfiguration?) {
+        id = home?.id
+        servers = home?.serverConnections
+        self.local = local
+        self.remote = remote
+    }
+
+    @MainActor
+    init(_ settings: AppSettings) {
+        self.init(home: settings.activeHome, local: settings.localConnectionConfig, remote: settings.remoteConnectionConfig)
+    }
+}
+
+/// The watch sitemap and the home it is of.
+private struct SitemapOfHome: Equatable {
+    let sitemap: String
+    let home: HomeConnections
+}
+
 @MainActor
 @Observable
 final class UserData {
@@ -37,11 +63,25 @@ final class UserData {
     // Cache last successful widgets to prevent empty state during reconnections
     private var cachedWidgets: [OpenHABWidget] = []
     private var currentlyLoadingSitemap: String?
-    /// The servers of the home the running page handling is for; nil when it started before the
-    /// iPhone had sent a home.
+    /// The home the running page handling is for, and its connections; nil when it started
+    /// before the iPhone had sent a home.
+    private var pageHandlingHomeId: UUID?
     private var pageHandlingServers: Set<ConnectionConfiguration>?
+    /// The home the page on screen came from, and its connections. Its controls send commands
+    /// to those connections only, and only while that home is active: during a home switch the
+    /// previous home's page stays on screen until the next one's arrives.
+    private(set) var shownPageHomeId: UUID?
+    private var shownPageServers: Set<ConnectionConfiguration>?
     /// Page ID of a linked page, `nil` for the root page.
     private var linkedPageId: String?
+    /// The home of the page a linked page was opened from. The linked page is a page of that
+    /// home's sitemap: it only ever loads while that home is active.
+    private var linkedPageHomeId: UUID?
+    /// The sitemap of the page a linked page was opened from: its page id is only valid there,
+    /// even if another watch sitemap is selected meanwhile.
+    private var linkedPageSitemap: String?
+    /// The sitemap of the page on screen, which links on it are pages of.
+    private(set) var shownPageSitemap: String?
     private var lastObservedConnectionURL: String?
     /// Incremented each time a new pageHandlingTask is created. The task captures its own
     /// generation at creation time and only clears shared state when the generation still matches,
@@ -91,15 +131,18 @@ final class UserData {
         #endif
     }
 
-    /// Initializes UserData for a linked page navigation
-    init(linkedPage: OpenHABPage) {
+    /// Initializes UserData for a linked page navigation, from a page of `sitemap` of the home `homeId`.
+    init(linkedPage: OpenHABPage, homeId: UUID?, sitemap: String?) {
         // Use the pageId directly from the linkedPage object
         let extractedPageId = linkedPage.pageId
         linkedPageId = extractedPageId
+        linkedPageHomeId = homeId
+        linkedPageSitemap = sitemap
 
         Logger.userData.info("Initializing UserData for linked page: '\(linkedPage.title)' with pageId: '\(extractedPageId)', link: '\(linkedPage.link)'")
 
         setupNotificationObservers()
+        observeHomeOfLinkedPage()
 
         // Assign to pageHandlingTask so pausePageHandling() can cancel this setup task
         // before it runs if the view disappears while it is still queued on the main actor
@@ -108,7 +151,7 @@ final class UserData {
         // UserData instance via a retain cycle.
         pageHandlingTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled, let self else { return }
-            let sitemapName = AppSettings.shared.sitemapForWatch
+            let sitemapName = pageSitemap
             guard !sitemapName.isEmpty else {
                 Logger.userData.error("Cannot load linked page: no sitemap configured")
                 errorDescription = "No sitemap configured"
@@ -147,36 +190,6 @@ final class UserData {
     private func observeHaveReceivedAppContext(settings: AppSettings = .shared) {
         haveContextObservationTask = Task { @MainActor [weak self] in
             for await haveContext in AsyncStream.observing({ settings.haveReceivedAppContext }) where haveContext {
-                await self?.updateNetwork()
-            }
-        }
-    }
-
-    /// Starts page handling for the watch sitemap once it has stayed unchanged for 300 ms,
-    /// including for the stored value at launch.
-    private func observeSitemapForWatch(settings: AppSettings = .shared) {
-        sitemapObservationTask = Task { @MainActor [weak self] in
-            let sitemaps = AsyncStream.observing { settings.sitemapForWatch }
-            await sitemaps.debounce(for: .milliseconds(300)) { [weak self] sitemap in
-                guard let self else { return }
-                guard !sitemap.isEmpty else {
-                    Logger.userData.debug("Sitemap observer: empty sitemap, ignoring")
-                    return
-                }
-                let currentSitemap = currentlyLoadingSitemap
-                let force = currentSitemap != sitemap
-                Logger.userData.debug("Sitemap change detected - current: \(currentSitemap ?? "nil"), new: \(sitemap), force: \(force)")
-                startPageHandling(sitemapName: sitemap, force: force)
-            }
-        }
-    }
-
-    /// Updates the network once the local and remote URLs have stayed unchanged for 500 ms,
-    /// including for the stored values at launch.
-    private func observeConnectionConfigs(settings: AppSettings = .shared) {
-        connectionConfigObservationTask = Task { @MainActor [weak self] in
-            let urls = AsyncStream.observing { [settings.localConnectionConfig?.url, settings.remoteConnectionConfig?.url] }
-            await urls.debounce(for: .milliseconds(500)) { [weak self] _ in
                 await self?.updateNetwork()
             }
         }
@@ -315,9 +328,12 @@ final class UserData {
                 task.cancel()
             }
         }
-        currentlyLoadingSitemap = sitemapName
         // The sitemap is the active home's: every request of this task goes to its connections.
-        let servers = AppSettings.shared.activeHome?.serverConnections
+        let home = AppSettings.shared.activeHome
+        let servers = home?.serverConnections
+        guard prepareForPage(of: home) else { return }
+        currentlyLoadingSitemap = sitemapName
+        pageHandlingHomeId = home?.id
         pageHandlingServers = servers
         taskGeneration += 1
         let capturedGeneration = taskGeneration
@@ -344,11 +360,15 @@ final class UserData {
                 // The sitemap is the active home's: right after a home switch the connection
                 // can still be to the previous home's server, which doesn't know it.
                 var connectionInfo = await waitForActiveHomeConnection(servers)
+                // A cancelled wait returns nil too: a task replaced, e.g. by a home switch, must
+                // neither retry nor report a timeout over the next home's page.
+                try Task.checkCancellation()
 
                 if connectionInfo == nil {
                     Logger.userData.warning("No connection to the active home after 20 s; restarting network tracking once and retrying")
                     await updateNetwork()
                     connectionInfo = await waitForActiveHomeConnection(servers)
+                    try Task.checkCancellation()
                 }
 
                 guard let connectionInfo else {
@@ -404,6 +424,8 @@ final class UserData {
             } catch is CancellationError {
                 return
             } catch {
+                // A replaced task's request can fail with another error once cancelled.
+                guard !Task.isCancelled else { return }
                 Logger.userData.error("Page handling failed for sitemap '\(sitemapName)': \(error.localizedDescription)")
 
                 // Use cached widgets if available instead of clearing completely
@@ -441,7 +463,7 @@ final class UserData {
     func resumePageHandling() {
         guard isPaused else { return }
         isPaused = false
-        let sitemapName = AppSettings.shared.sitemapForWatch
+        let sitemapName = pageSitemap
         guard !sitemapName.isEmpty else { return }
         startPageHandling(sitemapName: sitemapName, pageId: linkedPageId ?? "", force: true)
     }
@@ -456,13 +478,29 @@ final class UserData {
         isLoadingSitemap = false
     }
 
-    func sendCommand(_ item: OpenHABItem?, command: String?) async {
+    /// Sends a command of a control on a page of the home `pageHomeId`, over its `pageServers`.
+    func sendCommand(_ item: OpenHABItem?,
+                     command: String?,
+                     pageHomeId: UUID?,
+                     pageServers: Set<ConnectionConfiguration>?) async {
         guard let item, let command else { return }
-        let sitemapName = AppSettings.shared.sitemapForWatch
+        let sitemapName = shownPageSitemap ?? pageSitemap
         let pageId = openHABSitemapPage?.pageId ?? ""
         let sourcePrefix = (!sitemapName.isEmpty && !pageId.isEmpty) ? "org.openhab.ui.basic$\(sitemapName):\(pageId)" : nil
+        // An item of the same name in another home is another item.
+        let activeHome = AppSettings.shared.activeHome
+        guard pageHomeId == activeHome?.id, pageServers == activeHome?.serverConnections else {
+            Logger.userData.info("Not sending '\(command)' to '\(item.name)': its page is of a home that is no longer active")
+            return
+        }
         do {
-            try await NetworkTracker.shared.send(to: item, command: command, sourcePrefix: sourcePrefix, deviceId: AppSettings.deviceId)
+            try await NetworkTracker.shared.send(
+                to: item,
+                command: command,
+                sourcePrefix: sourcePrefix,
+                deviceId: AppSettings.deviceId,
+                onAnyOf: pageServers
+            )
         } catch {
             Logger.userData.error("Failed to send command '\(command)' to '\(item.name)': \(error.localizedDescription)")
         }
@@ -470,10 +508,10 @@ final class UserData {
 
     // swiftlint:disable:next async_without_await
     func refreshUrl(force: Bool = false) async {
-        guard AppSettings.shared.haveReceivedAppContext, !AppSettings.shared.sitemapForWatch.isEmpty else { return }
+        guard AppSettings.shared.haveReceivedAppContext, !pageSitemap.isEmpty else { return }
 
         showAlert = false
-        startPageHandling(sitemapName: AppSettings.shared.sitemapForWatch, pageId: linkedPageId ?? "", force: force)
+        startPageHandling(sitemapName: pageSitemap, pageId: linkedPageId ?? "", force: force)
     }
 
     /// Updates existing widget instances instead of replacing them to preserve @ObservedObject references
@@ -556,10 +594,14 @@ final class UserData {
 
     /// Sets sendCommand closures on widgets that go directly to UserData,
     /// bypassing the OpenHABPage closure chain and its weak-reference lifetime issues.
+    /// Each closure carries the home of the page the widget is on, taken now: a command queued
+    /// while the next home's page is installed is still checked against the widget's own home.
     private func decorateWidgetsWithSendCommand(_ widgets: [OpenHABWidget]) {
+        let pageHomeId = shownPageHomeId
+        let pageServers = shownPageServers
         for widget in widgets {
             widget.sendCommand = { [weak self] item, command in
-                Task { await self?.sendCommand(item, command: command) }
+                Task { await self?.sendCommand(item, command: command, pageHomeId: pageHomeId, pageServers: pageServers) }
             }
         }
     }
@@ -582,6 +624,12 @@ final class UserData {
 // MARK: - Following the page
 
 private extension UserData {
+    /// The sitemap this page loads: a linked page's is the one it was opened from, the root
+    /// page's the selected watch sitemap.
+    var pageSitemap: String {
+        linkedPageSitemap ?? AppSettings.shared.sitemapForWatch
+    }
+
     /// Follows the page through the server's sitemap events until the task is cancelled. Returns
     /// `false` when the events aren't available, so the caller falls back to long polling.
     func followEvents(sitemapName: String,
@@ -718,7 +766,62 @@ private extension UserData {
         pageTitle = title
     }
 
+    /// Removes the page on screen when it isn't of `home` and its current connections. Returns
+    /// whether a page of `home` may load here: a linked page is a page of the home it was opened
+    /// from, whatever it has shown so far.
+    func prepareForPage(of home: HomePreferences?) -> Bool {
+        guard linkedPageId == nil || linkedPageHomeId == home?.id else {
+            Logger.userData.info("Not starting a linked page of a home that is no longer active")
+            dropShownPage()
+            isLoadingSitemap = false
+            return false
+        }
+        if let shownHomeId = shownPageHomeId, shownHomeId != home?.id {
+            // The page on screen is the previous home's: its controls must not reach the home
+            // now active.
+            dropShownPage()
+        } else if shownPageServers != nil, shownPageServers != home?.serverConnections {
+            // The home's connections changed, e.g. its credentials: fetch the page over the new ones.
+            dropShownPage()
+        }
+        return true
+    }
+
+    /// Stops the page task, and removes the page on screen with its controls, when they are of
+    /// another home than `home`, or of its previous connections.
+    func leavePageOfOtherHome(_ home: HomeConnections) {
+        let pageHomeId = shownPageHomeId ?? pageHandlingHomeId
+        let pageServers = shownPageServers ?? pageHandlingServers
+        guard pageHomeId != nil || pageServers != nil,
+              pageHomeId != home.id || pageServers != home.servers else { return }
+        Logger.userData.info("Leaving the page of a previous home or its previous connections")
+        taskGeneration += 1
+        pageHandlingTask?.cancel()
+        pageHandlingTask = nil
+        currentlyLoadingSitemap = nil
+        pageHandlingHomeId = nil
+        pageHandlingServers = nil
+        isLoadingSitemap = false
+        dropShownPage()
+    }
+
+    /// Removes the page on screen, and with it its controls, when it is no longer the active home's.
+    private func dropShownPage() {
+        Logger.userData.info("Removing the page of a previous home or its previous connections")
+        shownPageHomeId = nil
+        shownPageServers = nil
+        shownPageSitemap = nil
+        cachedWidgets = []
+        widgets = []
+        openHABSitemapPage = nil
+    }
+
+    /// Shows a page of the running page handling's home. Only the current page task shows a page:
+    /// the others are cancelled and check for that before they do.
     func show(_ page: OpenHABPage) {
+        shownPageHomeId = pageHandlingHomeId
+        shownPageServers = pageHandlingServers
+        shownPageSitemap = currentlyLoadingSitemap
         // Only update page object when title changes to avoid
         // publishing a change and resetting scroll position
         if openHABSitemapPage?.title != page.title {
@@ -727,6 +830,64 @@ private extension UserData {
         updateWidgets(with: page.widgets)
         if !page.widgets.isEmpty {
             cachedWidgets = page.widgets
+        }
+    }
+}
+
+// MARK: - Observing the iPhone's settings
+
+private extension UserData {
+    /// Starts page handling for the watch sitemap once it and the active home have stayed
+    /// unchanged for 300 ms, including for the stored values at launch. Two homes can name their
+    /// watch sitemaps alike, and share server URLs with different accounts: a new home, or new
+    /// connections of the same home, restart the page too.
+    func observeSitemapForWatch(settings: AppSettings = .shared) {
+        sitemapObservationTask = Task { @MainActor [weak self] in
+            let sitemaps = AsyncStream.observing {
+                SitemapOfHome(sitemap: settings.sitemapForWatch, home: HomeConnections(settings))
+            }
+            await sitemaps.debounce(for: .milliseconds(300)) { [weak self] value in
+                guard let self else { return }
+                // Before anything else: the next home may have no watch sitemap to replace the page.
+                leavePageOfOtherHome(value.home)
+                let sitemap = value.sitemap
+                guard !sitemap.isEmpty else {
+                    Logger.userData.debug("Sitemap observer: empty sitemap, ignoring")
+                    return
+                }
+                let currentSitemap = currentlyLoadingSitemap
+                let homeChanged = pageHandlingHomeId != value.home.id || pageHandlingServers != value.home.servers
+                let force = currentSitemap != sitemap || homeChanged
+                Logger.userData.debug("Sitemap change detected - current: \(currentSitemap ?? "nil"), new: \(sitemap), home changed: \(homeChanged), force: \(force)")
+                startPageHandling(sitemapName: sitemap, force: force)
+            }
+        }
+    }
+
+    /// Keeps a linked page to the home it was opened from. Only the root page follows the iPhone's
+    /// settings, so a linked page on screen during a home switch removes its page itself. When only
+    /// the home's connections change, it fetches its page again over the new ones.
+    func observeHomeOfLinkedPage(settings: AppSettings = .shared) {
+        sitemapObservationTask = Task { @MainActor [weak self] in
+            for await home in AsyncStream.observing({ HomeConnections(settings) }) {
+                guard let self else { return }
+                leavePageOfOtherHome(home)
+                let sitemapName = pageSitemap
+                guard home.id == linkedPageHomeId, pageHandlingTask == nil, !isPaused, !sitemapName.isEmpty else { continue }
+                startPageHandling(sitemapName: sitemapName, pageId: linkedPageId ?? "", force: true)
+            }
+        }
+    }
+
+    /// Updates the network once the active home and its connections, credentials included, have
+    /// stayed unchanged for 500 ms, including for the stored values at launch. Two homes can share
+    /// their server URLs with different accounts, so the URLs alone don't tell a switch apart.
+    func observeConnectionConfigs(settings: AppSettings = .shared) {
+        connectionConfigObservationTask = Task { @MainActor [weak self] in
+            let homes = AsyncStream.observing { HomeConnections(settings) }
+            await homes.debounce(for: .milliseconds(500)) { [weak self] _ in
+                await self?.updateNetwork()
+            }
         }
     }
 }
