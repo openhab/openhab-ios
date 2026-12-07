@@ -21,6 +21,7 @@ class WidgetItemMonitor {
 
     private var monitoringTask: Task<Void, Never>?
     private var streamTask: Task<Void, Never>?
+    private var homeObserverTask: Task<Void, Never>?
     private var isMonitoring = false
 
     private init() {}
@@ -54,6 +55,19 @@ class WidgetItemMonitor {
                 await handle(message)
             }
         }
+
+        // A home switch changes which widget items the server knows.
+        homeObserverTask = Task { [weak self] in
+            var homeId: UUID?
+            for await prefs in await Preferences.shared.currentHomePreferencesStream {
+                guard prefs.id != homeId else { continue }
+                let isFirst = homeId == nil
+                homeId = prefs.id
+                // The stream task tracks the items of the first home.
+                guard !isFirst else { continue }
+                await self?.updateTrackedItems()
+            }
+        }
     }
 
     /// Stop monitoring
@@ -65,8 +79,10 @@ class WidgetItemMonitor {
 
         monitoringTask?.cancel()
         streamTask?.cancel()
+        homeObserverTask?.cancel()
         monitoringTask = nil
         streamTask = nil
+        homeObserverTask = nil
     }
 
     /// Manually refresh the list of tracked items (call when widgets are added/removed)
@@ -85,8 +101,12 @@ class WidgetItemMonitor {
         }
     }
 
+    /// Tracks the items of the current home's widgets on that home's servers only: other homes'
+    /// servers don't know them, and during a home switch the item stream can still be connected
+    /// to the previous home's.
     private func updateTrackedItems() async {
-        let itemNames = await WidgetItemRegistry.shared.getAllItemNames()
+        let home = await Preferences.shared.currentHomePreferences
+        let itemNames = await WidgetItemRegistry.shared.itemNames(ofHome: home.id)
 
         guard !itemNames.isEmpty else {
             await ItemEventStream.setItems([], for: "widget")
@@ -94,7 +114,7 @@ class WidgetItemMonitor {
         }
 
         Logger.widgets.info("Tracking \(itemNames.count) widget items: \(itemNames.joined(separator: ", "))")
-        await ItemEventStream.setItems(itemNames, for: "widget")
+        await ItemEventStream.setItems(itemNames, for: "widget", serverURLs: home.serverURLs)
     }
 
     private func handle(_ message: StreamOutput<StateStreamMessage>) async {
