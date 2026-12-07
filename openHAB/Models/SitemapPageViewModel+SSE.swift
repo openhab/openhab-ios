@@ -28,7 +28,7 @@ extension SitemapPageViewModel {
 
         logger.info("Starting sitemap SSE for \(sitemap, privacy: .public)/\(pageId, privacy: .public)")
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: networkTracker.activeConnection)
-        let stream = await sitemapEventStream.stream(sitemap: sitemap, pageId: pageId, serverURLs: homeServerURLs)
+        let stream = await sitemapEventStream.stream(sitemap: sitemap, pageId: pageId, servers: homeServers)
 
         sseStreamTask = Task { [weak self] in
             guard let self else { return }

@@ -114,7 +114,7 @@ class WidgetItemMonitor {
         }
 
         Logger.widgets.info("Tracking \(itemNames.count) widget items: \(itemNames.joined(separator: ", "))")
-        await ItemEventStream.setItems(itemNames, for: "widget", serverURLs: home.serverURLs)
+        await ItemEventStream.setItems(itemNames, for: "widget", servers: home.serverConnections)
     }
 
     private func handle(_ message: StreamOutput<StateStreamMessage>) async {

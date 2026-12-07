@@ -212,11 +212,13 @@ public struct HomePreferences: Codable, Equatable, Sendable {
         return disableRemoteConnection ? [localConnectionConfig] : [localConnectionConfig, remoteConnectionConfig]
     }
 
-    /// The URLs of the home's servers. Sitemap and item names are a home's own: only these
-    /// servers know them, while during a home switch the active connection may still be to
-    /// another home's server.
-    public var serverURLs: Set<String> {
-        Set(trackedConnections.map(\.url))
+    /// The connections to the home's servers, with the home's credentials. Sitemap and item
+    /// names are a home's own, and during a home switch the active connection may still be the
+    /// previous home's. A URL alone can't tell: two homes can share one, e.g. the openHAB Cloud
+    /// with different accounts. A connection is the home's only when it equals one of these,
+    /// which the network tracker's connections do, as it tracks `trackedConnections`.
+    public var serverConnections: Set<ConnectionConfiguration> {
+        Set(trackedConnections)
     }
 
     fileprivate init(id: UUID) {
@@ -740,6 +742,17 @@ public extension Preferences {
         )
         _currentHomePreferences = homePreferences // encodes without credentials
         storeActiveHome()
+    }
+
+    /// Changes the active home only while it is `homeId`. A result that took a while to arrive,
+    /// such as a sitemap discovered on the home's server, belongs to the home it was asked for,
+    /// which a home switch may have replaced in the meantime.
+    /// - Returns: Whether the home was changed.
+    @discardableResult
+    func modifyActiveHome(ifStill homeId: UUID, modificationFunction: @Sendable (inout HomePreferences) -> Void) -> Bool {
+        guard activeHomeId == homeId else { return false }
+        modifyActiveHome(modificationFunction: modificationFunction)
+        return true
     }
 
     func modifyApplicationPreferences(modificationFunction: @Sendable (inout ApplicationPreferences) -> Void) {

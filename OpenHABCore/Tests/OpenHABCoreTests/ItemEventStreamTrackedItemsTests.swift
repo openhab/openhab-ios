@@ -13,24 +13,49 @@
 import Testing
 
 struct ItemEventStreamTrackedItemsTests {
-    @Test("Items of a home are only asked for on that home's servers")
-    func homeItemsOnHomeServers() async {
-        let stream = ItemEventStream()
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", serverURLs: ["http://192.168.2.10:8080", "https://home.example"])
+    private let local = ConnectionConfiguration(url: "http://192.168.2.10:8080", username: "", password: "", priority: 0)
+    private let cloud = ConnectionConfiguration(url: "https://myopenhab.org", username: "me@example.com", password: "", priority: 1)
+    private let holiday = ConnectionConfiguration(url: "https://192.168.3.10:8443", username: "", password: "", priority: 0)
 
-        #expect(await stream.trackedItems(on: "http://192.168.2.10:8080") == ["AussenShellyHT_temperature"])
-        #expect(await stream.trackedItems(on: "https://home.example") == ["AussenShellyHT_temperature"])
-        #expect(await stream.trackedItems(on: "https://192.168.3.10:8443").isEmpty)
+    @Test("Items of a home are only asked for on that home's connections")
+    func homeItemsOnHomeConnections() async {
+        let stream = ItemEventStream()
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local, cloud])
+
+        #expect(await stream.trackedItems(on: local) == ["AussenShellyHT_temperature"])
+        #expect(await stream.trackedItems(on: cloud) == ["AussenShellyHT_temperature"])
+        #expect(await stream.trackedItems(on: holiday).isEmpty)
         #expect(await stream.trackedItems(on: nil).isEmpty)
     }
 
-    @Test("Items without servers are asked for on any server, alongside a home's own")
-    func itemsWithoutServers() async {
+    @Test("Items of a home aren't asked for on the same URL with another account, e.g. a shared cloud")
+    func homeItemsNotOnOtherAccount() async {
+        let stream = ItemEventStream()
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local, cloud])
+        var otherAccount = cloud
+        otherAccount.username = "holiday@example.com"
+
+        #expect(await stream.trackedItems(on: otherAccount).isEmpty)
+    }
+
+    @Test("Items without connections are asked for on any server, alongside a home's own")
+    func itemsWithoutConnections() async {
         let stream = ItemEventStream()
         await stream.setItems(["NotificationItem"], for: "default")
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", serverURLs: ["http://192.168.2.10:8080"])
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", servers: [local])
 
-        #expect(await stream.trackedItems(on: "https://192.168.3.10:8443") == ["NotificationItem"])
-        #expect(await stream.trackedItems(on: "http://192.168.2.10:8080") == ["NotificationItem", "AussenShellyHT_temperature"])
+        #expect(await stream.trackedItems(on: holiday) == ["NotificationItem"])
+        #expect(await stream.trackedItems(on: local) == ["NotificationItem", "AussenShellyHT_temperature"])
+    }
+
+    @Test("A connection change drops the previous connection's session at once")
+    func connectionChangeDropsSession() async {
+        let stream = ItemEventStream()
+        await stream.startSession(id: "previous", on: local)
+
+        await stream.updateConnection(ConnectionInfo(configuration: holiday, version: 3))
+
+        #expect(await !stream.hasSession)
+        await stream.updateConnection(nil) // stops the listener the change started
     }
 }

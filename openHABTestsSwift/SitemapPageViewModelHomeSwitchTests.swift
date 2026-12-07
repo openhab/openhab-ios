@@ -18,47 +18,86 @@ import Testing
 /// other. The page must never ask one home's server for the other home's sitemap.
 @MainActor
 struct SitemapPageViewModelHomeSwitchTests {
-    @Test("No server is the home's while the home isn't known yet")
-    func noServerBeforeHomeIsKnown() {
+    @Test("No connection is the home's while the home isn't known yet")
+    func noConnectionBeforeHomeIsKnown() throws {
         let vm = makeViewModel()
 
-        #expect(!vm.belongsToCurrentHome(connection("http://holiday.local")))
+        try #expect(!vm.belongsToCurrentHome(local(of: home(sitemap: "holiday", local: "http://holiday.local"))))
     }
 
     @Test("A page made during a home switch waits for its home before asking a server")
-    func waitsForUnknownHome() {
+    func waitsForUnknownHome() throws {
         let vm = makeViewModel()
 
-        vm.handleActiveConnectionChange(connection("http://holiday.local"))
+        try vm.handleActiveConnectionChange(local(of: home(sitemap: "holiday", local: "http://holiday.local")))
 
         #expect(vm.isWaitingForHome)
+        #expect(vm.isWaitingForHomeConnection)
         #expect(vm.openAPIService == nil)
     }
 
-    @Test("Only the home's local and remote servers are the home's")
-    func onlyHomesServers() throws {
+    @Test("Only the home's local and remote connections are the home's")
+    func onlyHomesConnections() throws {
         let vm = makeViewModel()
+        let myHome = try home(sitemap: "myHome", local: "http://home.local", remote: "https://home.remote")
+        let holiday = try home(sitemap: "holiday", local: "http://holiday.local")
 
-        try vm.applyHomePreferences(home(sitemap: "myHome", local: "http://home.local", remote: "https://home.remote"))
+        vm.applyHomePreferences(myHome)
 
-        #expect(vm.belongsToCurrentHome(connection("http://home.local")))
-        #expect(vm.belongsToCurrentHome(connection("https://home.remote")))
-        #expect(!vm.belongsToCurrentHome(connection("http://holiday.local")))
+        #expect(vm.belongsToCurrentHome(local(of: myHome)))
+        #expect(vm.belongsToCurrentHome(remote(of: myHome)))
+        #expect(!vm.belongsToCurrentHome(local(of: holiday)))
+    }
+
+    @Test("Another home's connection to the same URL with another account isn't the home's")
+    func sameURLOtherAccount() throws {
+        let vm = makeViewModel()
+        let myHome = try home(sitemap: "myHome", local: "http://home.local", remote: "https://myopenhab.org", account: "me@example.com")
+        let holiday = try home(sitemap: "holiday", local: "http://holiday.local", remote: "https://myopenhab.org", account: "holiday@example.com")
+
+        vm.applyHomePreferences(holiday)
+
+        #expect(vm.belongsToCurrentHome(remote(of: holiday)))
+        #expect(!vm.belongsToCurrentHome(remote(of: myHome)))
+    }
+
+    @Test("A page waiting for its home's connection restarts when it arrives on the same URL")
+    func waitsForConnectionOnSameURL() async throws {
+        let vm = makeViewModel()
+        let id = UUID()
+        let before = try home(id: id, sitemap: "myHome", local: "http://home.local", account: "old")
+        let after = try home(id: id, sitemap: "myHome", local: "http://home.local", account: "new")
+        vm.applyHomePreferences(after)
+        vm.openHABRootUrl = "http://home.local"
+
+        vm.handleActiveConnectionChange(local(of: before))
+        #expect(vm.isWaitingForHomeConnection)
+        #expect(vm.openAPIService == nil)
+
+        // The new credentials' connection has the URL of the one waited out: an unchanged URL
+        // must not keep the page waiting.
+        vm.handleActiveConnectionChange(local(of: after))
+        for _ in 0 ..< 100 where vm.openAPIService == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(vm.openAPIService != nil)
     }
 
     @Test("A home switch takes the new home's sitemap and drops the old home's page")
     func homeSwitchTakesNewSitemap() throws {
         let vm = makeViewModel()
-        try vm.applyHomePreferences(home(sitemap: "myHome", local: "http://home.local"))
+        let myHome = try home(sitemap: "myHome", local: "http://home.local")
+        let holiday = try home(sitemap: "holiday", local: "http://holiday.local")
+        vm.applyHomePreferences(myHome)
         vm.pageId = "subpage"
 
-        try vm.applyHomePreferences(home(sitemap: "holiday", local: "http://holiday.local"))
+        vm.applyHomePreferences(holiday)
 
         #expect(vm.defaultSitemap == "holiday")
         #expect(vm.pageId.isEmpty)
         #expect(vm.currentPage == nil)
-        #expect(vm.belongsToCurrentHome(connection("http://holiday.local")))
-        #expect(!vm.belongsToCurrentHome(connection("http://home.local")))
+        #expect(vm.belongsToCurrentHome(local(of: holiday)))
+        #expect(!vm.belongsToCurrentHome(local(of: myHome)))
     }
 
     @Test("A home switch to a home without a sitemap leaves it to discovery")
@@ -85,12 +124,14 @@ struct SitemapPageViewModelHomeSwitchTests {
     @Test("A linked page keeps its sitemap when the home's preferences arrive")
     func linkedPageKeepsSitemap() throws {
         let vm = SitemapPageViewModel(pageUrl: "http://home.local/rest/sitemaps/myHome/0001", title: "Linked", widgets: [])
+        let myHome = try home(sitemap: "other", local: "http://home.local")
+        let holiday = try home(sitemap: "holiday", local: "http://holiday.local")
 
-        try vm.applyHomePreferences(home(sitemap: "other", local: "http://home.local"))
+        vm.applyHomePreferences(myHome)
 
         #expect(vm.defaultSitemap.isEmpty)
-        #expect(vm.belongsToCurrentHome(connection("http://home.local")))
-        #expect(!vm.belongsToCurrentHome(connection("http://holiday.local")))
+        #expect(vm.belongsToCurrentHome(local(of: myHome)))
+        #expect(!vm.belongsToCurrentHome(local(of: holiday)))
     }
 
     /// A root page view model that starts no observers, so only the preferences a test applies count.
@@ -98,17 +139,28 @@ struct SitemapPageViewModelHomeSwitchTests {
         SitemapPageViewModel(widgets: [])
     }
 
-    private func home(id: UUID = UUID(), sitemap: String, local: String, remote: String = "") throws -> HomePreferences {
+    private func home(id: UUID = UUID(),
+                      sitemap: String,
+                      local: String,
+                      remote: String = "",
+                      account: String = "") throws -> HomePreferences {
         var prefs = try JSONDecoder().decode(HomePreferences.self, from: Data(#"{"id":"\#(id.uuidString)"}"#.utf8))
         prefs.demomode = false
         prefs.defaultSitemap = sitemap
         prefs.localConnectionConfig.url = local
+        prefs.localConnectionConfig.username = account
         prefs.remoteConnectionConfig.url = remote
+        prefs.remoteConnectionConfig.username = account
         prefs.disableRemoteConnection = remote.isEmpty
         return prefs
     }
 
-    private func connection(_ url: String) -> ConnectionInfo {
-        ConnectionInfo(configuration: ConnectionConfiguration(url: url, username: "", password: "", priority: 0), version: 3)
+    /// The connections the network tracker makes for a home: it tracks the home's own configurations.
+    private func local(of home: HomePreferences) -> ConnectionInfo {
+        ConnectionInfo(configuration: home.localConnectionConfig, version: 3)
+    }
+
+    private func remote(of home: HomePreferences) -> ConnectionInfo {
+        ConnectionInfo(configuration: home.remoteConnectionConfig, version: 3)
     }
 }

@@ -63,10 +63,18 @@ public actor EventStream<Event: Sendable> {
         }
     }
 
-    /// Items of one caller, and the servers that know them; nil for any server.
+    /// Items of one caller, and the connections to the servers that know them; nil for any.
     private struct TrackedItems {
         let names: Set<String>
-        let serverURLs: Set<String>?
+        let servers: Set<ConnectionConfiguration>?
+    }
+
+    /// What the server's "ready" gave one connection: the id of its item list, the service the
+    /// connection runs on, and the connection's configuration. The id is only valid there.
+    private struct Session {
+        let id: String
+        let service: OpenAPIService
+        let config: ConnectionConfiguration
     }
 
     private var trackedItemsByNamespace: [String: TrackedItems] = [:]
@@ -75,19 +83,26 @@ public actor EventStream<Event: Sendable> {
     private var listenTask: Task<Void, Never>?
     private var networkMonitoringTask: Task<Void, Never>?
     private var currentConfig: ConnectionConfiguration?
-    private var sessionUUID: String?
-    private var service: OpenAPIService?
+    /// The current connection's session; nil from the moment the connection changes until its
+    /// own "ready" arrives, so tracked items are never sent through another connection's.
+    private var session: Session?
     private var lastEventTime = Date.now
     private let jsonDecoder = JSONDecoder()
 
-    /// The items to ask `serverURL` for: those of every caller whose items it knows. Item names
-    /// are a home's own, and while the home switches, the stream can still be connected to the
-    /// previous home's server.
-    func trackedItems(on serverURL: String?) -> Set<String> {
+    /// Whether a connection's session is open, so tracked items can be sent.
+    var hasSession: Bool {
+        session != nil
+    }
+
+    /// The items to ask the server of `connection` for: those of every caller whose items it
+    /// knows. Item names are a home's own, two homes can share a server URL with different
+    /// accounts, and while the home switches, the stream can still be connected to the previous
+    /// home's server.
+    func trackedItems(on connection: ConnectionConfiguration?) -> Set<String> {
         trackedItemsByNamespace.values
             .filter { tracked in
-                guard let serverURLs = tracked.serverURLs else { return true }
-                return serverURL.map(serverURLs.contains) ?? false
+                guard let servers = tracked.servers else { return true }
+                return connection.map(servers.contains) ?? false
             }
             .reduce(into: Set()) { $0.formUnion($1.names) }
     }
@@ -105,10 +120,10 @@ public actor EventStream<Event: Sendable> {
         }
     }
 
-    /// - Parameter serverURLs: The servers that know the items, e.g. their home's `serverURLs`.
-    ///   They are only asked for on a connection to one of these. Nil asks any server.
-    public func setItems(_ items: [String], for namespace: String, serverURLs: Set<String>? = nil) async {
-        trackedItemsByNamespace[namespace] = TrackedItems(names: Set(items), serverURLs: serverURLs)
+    /// - Parameter servers: The connections that know the items, e.g. their home's
+    ///   `serverConnections`. They are only asked for on one of these. Nil asks any server.
+    public func setItems(_ items: [String], for namespace: String, servers: Set<ConnectionConfiguration>? = nil) async {
+        trackedItemsByNamespace[namespace] = TrackedItems(names: Set(items), servers: servers)
         await sendTrackedItemsIfPossible()
     }
 
@@ -139,12 +154,15 @@ public actor EventStream<Event: Sendable> {
     }
 
     /// NetworkManager callback
-    private func updateConnection(_ info: ConnectionInfo?) {
+    func updateConnection(_ info: ConnectionInfo?) {
         let newConfig = info?.configuration
 
         guard currentConfig != newConfig else { return }
 
         currentConfig = info?.configuration
+        // In the same actor turn: until the new connection's "ready", nothing may go through the
+        // previous connection's session.
+        session = nil
 
         Logger.restAPI.info("Network changed – restarting SSE connection")
 
@@ -160,15 +178,13 @@ public actor EventStream<Event: Sendable> {
 
     /// Try and send the item right away, if the connection is not up, they will be sent when its ready
     private func sendTrackedItemsIfPossible() async {
-        let items = trackedItems(on: currentConfig?.url)
-        guard
-            !items.isEmpty,
-            let uuid = sessionUUID,
-            let service
-        else { return }
+        // The items go to the server of the session they are sent through.
+        guard let session else { return }
+        let items = trackedItems(on: session.config)
+        guard !items.isEmpty else { return }
         do {
-            try await service.updateItemListForStateUpdates(
-                connectionId: uuid,
+            try await session.service.updateItemListForStateUpdates(
+                connectionId: session.id,
                 items: Array(items)
             )
         } catch {
@@ -181,14 +197,10 @@ public actor EventStream<Event: Sendable> {
         let maxBackoff: TimeInterval = 30
 
         while !Task.isCancelled {
-            // A session id is only valid on the server that issued it, for the connection that
-            // received it: until this connection's "ready" brings its own, the tracked items wait.
-            sessionUUID = nil
             do {
                 let service = try OpenAPIService(connectionConfiguration: config, serviceConfiguration: .sse)
                 let response = try await service.initNewStateTacker()
                 let eventStream = try response.ok.body.text_event_hyphen_stream.asDecodedServerSentEvents()
-                self.service = service
                 broadcast(.connected)
                 lastEventTime = .now
 
@@ -205,6 +217,13 @@ public actor EventStream<Event: Sendable> {
                 for try await sse in eventStream {
                     lastEventTime = .now
                     for rawMessage in parse(sse) {
+                        // A cancelled listener has been replaced, and its connection with it.
+                        guard !Task.isCancelled else { return }
+                        if case let .ready(id, _) = rawMessage {
+                            // The session is this listener's own: its id, service and connection.
+                            session = Session(id: id, service: service, config: config)
+                            Task { await self.sendTrackedItemsIfPossible() }
+                        }
                         if let message = rawMessage as? Event {
                             broadcast(.event(message))
                         }
@@ -239,18 +258,12 @@ public actor EventStream<Event: Sendable> {
             broadcast(.disconnected(nil))
             return
         }
+        session = nil
         listenTask?.cancel()
         listenTask = Task { await listen(using: cfg) }
     }
 
     private func broadcast(_ msg: StreamOutput<Event>) {
-        // the "ready" message carries the UUID string we need to store
-        if case let .event(raw as StateStreamMessage) = msg,
-           case let .ready(uuid, _) = raw {
-            sessionUUID = uuid
-            // Re‑send the item subscription when we have a fresh UUID.
-            Task { await self.sendTrackedItemsIfPossible() }
-        }
         continuations.values.forEach { $0.yield(msg) }
     }
 
@@ -291,11 +304,22 @@ public extension ItemEventStream {
         await shared.trackItems(items)
     }
 
-    nonisolated static func setItems(_ items: [String], for namespace: String, serverURLs: Set<String>? = nil) async {
-        await shared.setItems(items, for: namespace, serverURLs: serverURLs)
+    nonisolated static func setItems(_ items: [String], for namespace: String, servers: Set<ConnectionConfiguration>? = nil) async {
+        await shared.setItems(items, for: namespace, servers: servers)
     }
 
     static func startMonitoringNetwork(initialConnection: ConnectionInfo? = nil) async {
         await shared.startMonitoringNetworkIfNeeded(initialConnection: initialConnection)
     }
 }
+
+#if DEBUG
+extension EventStream {
+    /// Opens a session as a "ready" on `config` would, for tests.
+    func startSession(id: String, on config: ConnectionConfiguration) {
+        guard let service = try? OpenAPIService(connectionConfiguration: config, serviceConfiguration: .sse) else { return }
+        currentConfig = config
+        session = Session(id: id, service: service, config: config)
+    }
+}
+#endif

@@ -39,7 +39,7 @@ final class UserData {
     private var currentlyLoadingSitemap: String?
     /// The servers of the home the running page handling is for; nil when it started before the
     /// iPhone had sent a home.
-    private var pageHandlingServerURLs: Set<String>?
+    private var pageHandlingServers: Set<ConnectionConfiguration>?
     /// Page ID of a linked page, `nil` for the root page.
     private var linkedPageId: String?
     private var lastObservedConnectionURL: String?
@@ -267,7 +267,7 @@ final class UserData {
         if !sitemapName.isEmpty {
             if let task = pageHandlingTask, !task.isCancelled {
                 if currentlyLoadingSitemap == sitemapName,
-                   pageHandlingServerURLs?.contains(activeConnection.configuration.url) == false {
+                   pageHandlingServers?.contains(activeConnection.configuration) == false {
                     // Two homes can name their watch sitemaps alike: the page is still the previous home's.
                     Logger.userData.debug("Page handling task is for another home, forcing reload: \(sitemapName)")
                     startPageHandling(sitemapName: sitemapName, force: true)
@@ -316,7 +316,7 @@ final class UserData {
             }
         }
         currentlyLoadingSitemap = sitemapName
-        pageHandlingServerURLs = AppSettings.shared.activeHome?.serverURLs
+        pageHandlingServers = AppSettings.shared.activeHome?.serverConnections
         taskGeneration += 1
         let capturedGeneration = taskGeneration
 
@@ -419,8 +419,8 @@ final class UserData {
     /// the timeout. Before the iPhone has sent a home, any connection counts.
     private func waitForActiveHomeConnection(timeoutSeconds: Double = 20) async -> ConnectionInfo? {
         await withTaskGroup(of: ConnectionInfo?.self) { group in
-            let serverURLs = AppSettings.shared.activeHome?.serverURLs
-            group.addTask { await NetworkTracker.shared.waitForActiveConnection(toAnyOf: serverURLs) }
+            let servers = AppSettings.shared.activeHome?.serverConnections
+            group.addTask { await NetworkTracker.shared.waitForActiveConnection(toAnyOf: servers) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
                 return nil
@@ -584,7 +584,7 @@ private extension UserData {
         let stream = await sitemapEventStream.stream(
             sitemap: sitemapName,
             pageId: pageId,
-            serverURLs: AppSettings.shared.activeHome?.serverURLs
+            servers: AppSettings.shared.activeHome?.serverConnections
         )
         var hasConnected = false
         var reloadTask: Task<Void, Never>?

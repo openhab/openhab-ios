@@ -400,14 +400,15 @@ struct NetworkTrackerNetworkLossTests {
 
 @Suite("NetworkTracker.waitForActiveConnection(toAnyOf:)")
 struct NetworkTrackerWaitForServersTests {
-    @Test("Returns the active connection when it is to one of the servers")
-    func returnsConnectionToListedServer() async {
+    @Test("Returns the active connection when it is one of the given connections")
+    func returnsListedConnection() async {
         let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
+        let remote = ConnectionConfiguration(url: "https://remote.home", username: "", password: "", priority: 1)
 
-        let connection = await tracker.waitForActiveConnection(toAnyOf: [defaultMockConfig.url, "https://remote.home"])
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [defaultMockConfig, remote])
 
-        #expect(connection?.configuration.url == defaultMockConfig.url)
+        #expect(connection?.configuration == defaultMockConfig)
         await tracker.stopTracking()
     }
 
@@ -422,7 +423,29 @@ struct NetworkTrackerWaitForServersTests {
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
         #expect(await tracker.waitForActiveConnection() != nil)
 
-        let connection = await tracker.waitForActiveConnection(toAnyOf: ["http://other-home"])
+        let otherHome = ConnectionConfiguration(url: "http://other-home", username: "", password: "", priority: 0)
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [otherHome])
+
+        #expect(connection == nil)
+        await tracker.stopTracking()
+    }
+
+    @Test("Doesn't return a connection to the same URL with another account, e.g. a shared cloud")
+    func skipsConnectionWithOtherAccount() async {
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { _ in MockOpenAPIService(returnedVersion: 8) },
+            failureTracker: ConnectionFailureTracker(),
+            timeout: 1
+        )
+        var previousHome = defaultMockConfig
+        previousHome.username = "previous@example.com"
+        var nextHome = defaultMockConfig
+        nextHome.username = "next@example.com"
+        await tracker.startTracking(connectionConfigurations: [previousHome])
+        #expect(await tracker.waitForActiveConnection() != nil)
+
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [nextHome])
 
         #expect(connection == nil)
         await tracker.stopTracking()

@@ -27,12 +27,13 @@ public actor SitemapEventStream {
     private struct Target: Equatable {
         let sitemap: String
         let pageId: String
-        /// The servers the sitemap belongs to, or nil for any server. A sitemap is named by its
-        /// own server: another server, such as another home's, does not know it.
-        let serverURLs: Set<String>?
+        /// The connections to the servers the sitemap belongs to, or nil for any server. A
+        /// sitemap is named by its own server: another server, such as another home's, does not
+        /// know it.
+        let servers: Set<ConnectionConfiguration>?
 
         func belongs(to config: ConnectionConfiguration) -> Bool {
-            serverURLs?.contains(config.url) ?? true
+            servers?.contains(config) ?? true
         }
     }
 
@@ -60,14 +61,14 @@ public actor SitemapEventStream {
         self.makeService = makeService
     }
 
-    /// - Parameter serverURLs: The URLs of the servers that know `sitemap`, e.g. the local and
-    ///   remote URL of its home. On a connection to any other server the stream does not listen.
-    ///   Nil listens on any server.
+    /// - Parameter servers: The connections to the servers that know `sitemap`, e.g. its home's
+    ///   `serverConnections`. On any other connection the stream does not listen. Nil listens on
+    ///   any.
     public func stream(sitemap: String,
                        pageId: String,
-                       serverURLs: Set<String>? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
+                       servers: Set<ConnectionConfiguration>? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
         isStopped = false
-        let target = Target(sitemap: sitemap, pageId: pageId, serverURLs: serverURLs)
+        let target = Target(sitemap: sitemap, pageId: pageId, servers: servers)
         if currentTarget != target {
             Logger.restAPI.info("Sitemap SSE target set to \(sitemap)/\(pageId)")
             currentTarget = target

@@ -77,12 +77,14 @@ class SitemapPageViewModel: ObservableObject {
     private var foregroundObserverTask: Task<Void, Never>?
     private var preferencesObserverTask: Task<Void, Never>?
     private var rowInputRebuildTask: Task<Void, Never>?
-    /// The current home and the URLs of its servers, from the preferences stream; nil until it
-    /// first reports. The sitemap is the home's, so only its servers are asked for it.
+    /// The current home and the connections to its servers, from the preferences stream; nil
+    /// until it first reports. The sitemap is the home's, so only its servers are asked for it.
     private var homeId: UUID?
-    private(set) var homeServerURLs: Set<String>?
+    private(set) var homeServers: Set<ConnectionConfiguration>?
     /// Whether page handling was put off because the home was not known yet.
     private(set) var isWaitingForHome = false
+    /// Whether page handling was put off until the active connection is one of the home's.
+    private(set) var isWaitingForHomeConnection = false
 
     var pageTitle: String {
         let title = currentPage?.title.labelValueTitle ?? ""
@@ -340,7 +342,7 @@ extension SitemapPageViewModel {
         let homeWasKnown = homeId != nil
         let homeDidChange = homeWasKnown && homeId != prefs.id
         homeId = prefs.id
-        homeServerURLs = prefs.serverURLs
+        homeServers = prefs.serverConnections
 
         if isLinkedPage {
             if homeDidChange {
@@ -374,11 +376,12 @@ extension SitemapPageViewModel {
         startPageHandling(forceRestart: true, reason: homeDidChange ? "home-switched" : "settings-updated")
     }
 
-    /// Whether `connection` is to one of the current home's servers. False while the home is not
-    /// known yet: a page made during a home switch can't tell the new home's server from the
-    /// previous one's until the preferences stream reports, which it does right away.
+    /// Whether `connection` is one of the current home's, credentials included: two homes can
+    /// share a server URL, e.g. the openHAB Cloud, with different accounts. False while the home
+    /// is not known yet: a page made during a home switch can't tell the new home's connection
+    /// from the previous one's until the preferences stream reports, which it does right away.
     func belongsToCurrentHome(_ connection: ConnectionInfo) -> Bool {
-        homeServerURLs?.contains(connection.configuration.url) ?? false
+        homeServers?.contains(connection.configuration) ?? false
     }
 
     /// Stops loading while the active connection is to another home's server, as during a home
@@ -387,7 +390,8 @@ extension SitemapPageViewModel {
     /// the home through `applyHomePreferences`.
     private func waitForCurrentHomeConnection(reason: String) {
         logger.info("Waiting for a connection to the current home (reason: \(reason, privacy: .public))")
-        isWaitingForHome = homeServerURLs == nil
+        isWaitingForHome = homeServers == nil
+        isWaitingForHomeConnection = true
         pageHandlingTask?.cancel()
         pageHandlingTask = nil
         sseStreamTask?.cancel()
@@ -449,6 +453,7 @@ extension SitemapPageViewModel {
             return
         }
         isWaitingForHome = false
+        isWaitingForHomeConnection = false
 
         let requestedKey = "\(defaultSitemap)|\(pageId)"
         if !forceRestart,
@@ -642,6 +647,11 @@ extension SitemapPageViewModel {
     }
 
     private func ensureSitemapAvailableForHandling() async -> Bool {
+        // Discovery asks the home's server for its sitemaps: it waits until the home is known.
+        if defaultSitemap.isEmpty, homeId == nil {
+            waitForCurrentHomeConnection(reason: "discovery-before-home-known")
+            return false
+        }
         if defaultSitemap.isEmpty {
             await discoverAndSelectSitemap()
         }
@@ -1011,44 +1021,38 @@ extension SitemapPageViewModel {
     private func discoverAndSelectSitemap() async {
         do {
             try await setupConnection()
-            guard let service = openAPIService else {
+            // setupConnection only proceeds on a connection of a known home.
+            guard let service = openAPIService, let discoveringHome = homeId else {
                 logger.error("Could not setup service for sitemap discovery")
                 return
             }
 
             let sitemaps = try await service.openHABSitemaps()
+            // A home switch while the list was on its way replaced the home: the list is the
+            // previous home's, and choosing from it would make its sitemap the new home's.
+            try Task.checkCancellation()
+            guard homeId == discoveringHome else {
+                logger.info("Home changed during sitemap discovery, ignoring the result")
+                return
+            }
 
             // Filter out _default sitemap if there are multiple sitemaps available
             let filteredSitemaps = sitemaps.count > 1 ? sitemaps.filter { $0.name != "_default" } : sitemaps
 
-            switch filteredSitemaps.count {
-            case 1:
-                // Auto-select the only available sitemap
-                defaultSitemap = filteredSitemaps[0].name
-                defaultSitemapLabel = filteredSitemaps[0].label
-                // swiftformat:disable:next redundantSelf
-                logger.info("Auto-selected single sitemap: \(self.defaultSitemap, privacy: .public)")
-
-                // Save as default for future launches
-                let sitemapToSave1 = defaultSitemap
-                await Preferences.shared.modifyActiveHome { @Sendable homePreferences in
-                    homePreferences.defaultSitemap = sitemapToSave1
-                }
-            case 2...:
-                // Multiple sitemaps available - select the first one
-                defaultSitemap = filteredSitemaps[0].name
-                defaultSitemapLabel = filteredSitemaps[0].label
-                // swiftformat:disable:next redundantSelf
-                logger.info("Auto-selected first sitemap from \(filteredSitemaps.count, privacy: .public) available: \(self.defaultSitemap, privacy: .public)")
-
-                // Save as default for future launches
-                let sitemapToSave2 = defaultSitemap
-                await Preferences.shared.modifyActiveHome { @Sendable homePreferences in
-                    homePreferences.defaultSitemap = sitemapToSave2
-                }
-            default:
+            guard let selected = filteredSitemaps.first else {
                 logger.error("No sitemaps available")
                 error = SitemapPageError.serviceUnavailable
+                return
+            }
+            // Auto-select the only sitemap, or the first of several
+            defaultSitemap = selected.name
+            defaultSitemapLabel = selected.label
+            logger.info("Auto-selected sitemap \(selected.name, privacy: .public) of \(filteredSitemaps.count, privacy: .public) available")
+
+            // Save as default for future launches, unless the home has been switched meanwhile
+            let sitemapToSave = selected.name
+            await Preferences.shared.modifyActiveHome(ifStill: discoveringHome) { @Sendable homePreferences in
+                homePreferences.defaultSitemap = sitemapToSave
             }
         } catch {
             // Don't mutate error state if this task was cancelled — a newer page-handling run
@@ -1067,6 +1071,14 @@ extension SitemapPageViewModel {
 
         guard belongsToCurrentHome(activeConnection) else {
             waitForCurrentHomeConnection(reason: "connection-of-other-home")
+            return
+        }
+        // The home's connection arrived, possibly on the URL of the one it waited out, e.g.
+        // after its credentials changed.
+        if isWaitingForHomeConnection {
+            Task {
+                await handleActiveConnection(activeConnection)
+            }
             return
         }
 

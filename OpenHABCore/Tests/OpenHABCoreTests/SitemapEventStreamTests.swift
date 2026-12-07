@@ -156,7 +156,7 @@ struct SitemapEventStreamTests {
         }
         await stream.updateConnection(connection("http://local"))
         let consumer = Task {
-            for await _ in await stream.stream(sitemap: "home", pageId: "home", serverURLs: ["http://local", "http://remote"]) {}
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [config("http://local"), config("http://remote")]) {}
         }
         defer { consumer.cancel() }
         try await waitUntil { await service.requests == 1 }
@@ -178,7 +178,7 @@ struct SitemapEventStreamTests {
         }
         await stream.updateConnection(connection("http://local"))
         let consumer = Task {
-            for await _ in await stream.stream(sitemap: "home", pageId: "home", serverURLs: ["http://local", "http://remote"]) {}
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [config("http://local"), config("http://remote")]) {}
         }
         defer { consumer.cancel() }
         try await waitUntil { await service.requests == 1 }
@@ -189,8 +189,32 @@ struct SitemapEventStreamTests {
         #expect(servers.urls == ["http://local", "http://remote"])
     }
 
+    @Test("A network change to the same URL with another account doesn't ask it for this home's sitemap")
+    func staysClosedOnSameURLWithOtherAccount() async throws {
+        let service = WaitingEventsService()
+        let stream = SitemapEventStream { _ in service }
+        let home = config("https://myopenhab.org", account: "me@example.com")
+        await stream.updateConnection(ConnectionInfo(configuration: home, version: 3))
+        let consumer = Task {
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", servers: [home]) {}
+        }
+        defer { consumer.cancel() }
+        try await waitUntil { await service.requests == 1 }
+
+        let otherAccount = config("https://myopenhab.org", account: "holiday@example.com")
+        await stream.updateConnection(ConnectionInfo(configuration: otherAccount, version: 3))
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(await !stream.isListening)
+        #expect(await service.requests == 1)
+    }
+
+    private func config(_ url: String, account: String = "") -> ConnectionConfiguration {
+        ConnectionConfiguration(url: url, username: account, password: "", priority: 0)
+    }
+
     private func connection(_ url: String) -> ConnectionInfo {
-        ConnectionInfo(configuration: ConnectionConfiguration(url: url, username: "", password: "", priority: 0), version: 3)
+        ConnectionInfo(configuration: config(url), version: 3)
     }
 
     private func waitUntil(_ condition: () async -> Bool) async throws {

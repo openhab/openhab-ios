@@ -96,7 +96,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         await NetworkTracker.shared.startTracking(for: prefs)
         // The sitemap is this home's: right after a home switch the connection can still be to
         // the previous home's server, which doesn't know it.
-        guard let connection = await NetworkTracker.shared.waitForActiveConnection(toAnyOf: prefs.serverURLs) else {
+        guard let connection = await NetworkTracker.shared.waitForActiveConnection(toAnyOf: prefs.serverConnections) else {
             Logger.carPlay.warning("CarPlay: no active connection")
             return
         }
@@ -122,7 +122,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
             let serverProps = try? await service.getRoot()
             if serverProps?.hasSseSupport() == true {
-                await runSSE(sitemapName: sitemapName, connection: connection, serverURLs: prefs.serverURLs)
+                await runSSE(sitemapName: sitemapName, connection: connection, servers: prefs.serverConnections)
             } else {
                 await runLongPoll(sitemapName: sitemapName, pageId: page.pageId, service: service)
             }
@@ -132,11 +132,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     @MainActor
-    private func runSSE(sitemapName: String, connection: ConnectionInfo, serverURLs: Set<String>) async {
+    private func runSSE(sitemapName: String, connection: ConnectionInfo, servers: Set<ConnectionConfiguration>) async {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connection)
         let pageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
         // Only the home's servers know the sitemap: the stream doesn't follow a switch to another home's.
-        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, serverURLs: serverURLs)
+        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, servers: servers)
         Logger.carPlay.info("CarPlay SSE starting for \(sitemapName)/\(pageId)")
 
         // Refresh on reconnect so structural changes missed during a disconnect are caught.
