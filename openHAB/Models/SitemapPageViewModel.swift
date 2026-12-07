@@ -85,6 +85,10 @@ class SitemapPageViewModel: ObservableObject {
     private(set) var isWaitingForHome = false
     /// Whether page handling was put off until the active connection is one of the home's.
     private(set) var isWaitingForHomeConnection = false
+    /// Whether this linked page's home is no longer the active one. The page is one of that
+    /// home's sitemap, so it never starts again, even if a connection arrives before navigation
+    /// removes it.
+    private(set) var hasLeftHome = false
 
     var pageTitle: String {
         let title = currentPage?.title.labelValueTitle ?? ""
@@ -336,22 +340,29 @@ extension SitemapPageViewModel {
     }
 
     /// Takes the current home's preferences: its servers, and for the root page its sitemap.
-    /// Linked pages keep the sitemap their caller set, and stop when the home changes, since it
-    /// is the previous home's.
+    /// Linked pages keep the sitemap their caller set, and stay bound to their home: once it is
+    /// no longer active they stop for good, since their page is that home's.
     func applyHomePreferences(_ prefs: HomePreferences) {
         let homeWasKnown = homeId != nil
         let homeDidChange = homeWasKnown && homeId != prefs.id
-        homeId = prefs.id
-        homeServers = prefs.serverConnections
 
         if isLinkedPage {
+            guard !hasLeftHome else { return }
             if homeDidChange {
+                hasLeftHome = true
                 stopPageHandling()
-            } else if !homeWasKnown, isWaitingForHome {
+                return
+            }
+            homeId = prefs.id
+            homeServers = prefs.serverConnections
+            if !homeWasKnown, isWaitingForHome {
                 startPageHandling(forceRestart: true, reason: "home-known")
             }
             return
         }
+
+        homeId = prefs.id
+        homeServers = prefs.serverConnections
 
         let newSitemap = prefs.defaultSitemap
         if !homeWasKnown, isWaitingForHome, newSitemap.isEmpty || newSitemap == defaultSitemap {
@@ -381,7 +392,8 @@ extension SitemapPageViewModel {
     /// is not known yet: a page made during a home switch can't tell the new home's connection
     /// from the previous one's until the preferences stream reports, which it does right away.
     func belongsToCurrentHome(_ connection: ConnectionInfo) -> Bool {
-        homeServers?.contains(connection.configuration) ?? false
+        guard !hasLeftHome else { return false }
+        return homeServers?.contains(connection.configuration) ?? false
     }
 
     /// Stops loading while the active connection is to another home's server, as during a home
@@ -439,6 +451,10 @@ extension SitemapPageViewModel {
                            reason: String = "manual",
                            preserveCurrentContent: Bool = false,
                            recreateService: Bool = false) {
+        guard !hasLeftHome else {
+            logger.info("Not starting a page of a home that is no longer active (reason: \(reason, privacy: .public))")
+            return
+        }
         guard networkTracker.activeConnection != nil || networkTracker.status != .stopped else {
             logger.info("Deferring page load until NetworkTracker starts (reason: \(reason, privacy: .public))")
             error = nil
@@ -1065,7 +1081,7 @@ extension SitemapPageViewModel {
     }
 
     func handleActiveConnectionChange(_ activeConnection: ConnectionInfo?) {
-        guard let activeConnection else { return }
+        guard let activeConnection, !hasLeftHome else { return }
 
         logger.info("SitemapPageViewModel tracker connection \(activeConnection.configuration.publicLogDescription, privacy: .public)")
 

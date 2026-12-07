@@ -430,6 +430,24 @@ struct NetworkTrackerWaitForServersTests {
         await tracker.stopTracking()
     }
 
+    @Test("Doesn't fetch a page over a connection that isn't one of the given ones")
+    func pollDataForPageSkipsOtherConnection() async {
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { _ in MockOpenAPIService(returnedVersion: 8) },
+            failureTracker: ConnectionFailureTracker(),
+            timeout: 1
+        )
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
+        #expect(await tracker.waitForActiveConnection() != nil)
+        let otherHome = ConnectionConfiguration(url: "http://other-home", username: "", password: "", priority: 0)
+
+        await #expect(throws: NetworkTrackerError.self) {
+            try await tracker.pollDataForPage(sitemapname: "myHome", pageId: "myHome", onAnyOf: [otherHome])
+        }
+        await tracker.stopTracking()
+    }
+
     @Test("Doesn't return a connection to the same URL with another account, e.g. a shared cloud")
     func skipsConnectionWithOtherAccount() async {
         let tracker = NetworkTracker(

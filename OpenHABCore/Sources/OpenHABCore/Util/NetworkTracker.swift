@@ -662,8 +662,9 @@ public extension NetworkTracker {
         }
     }
 
-    private func service() async throws -> any OpenAPIServiceProtocol {
-        guard let connection = await waitForActiveConnection()?.configuration else {
+    /// The service of the active connection, once it is one of `servers`; any for nil.
+    private func service(onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws -> any OpenAPIServiceProtocol {
+        guard let connection = await waitForActiveConnection(toAnyOf: servers)?.configuration else {
             throw NetworkTrackerError.noActiveConnection
         }
         guard let service = try? await connectionPool.getOrCreateService(for: connection) else {
@@ -720,8 +721,14 @@ public extension NetworkTracker {
         }
     }
 
-    func pollDataForPage(sitemapname: String, pageId: String = "", longPolling: Bool = false) async throws -> OpenHABPage? {
-        try await service().pollDataForPage(sitemapname: sitemapname, pageId: pageId, longPolling: longPolling)
+    /// Fetches a page over the active connection. A sitemap is one home's: pass the home's
+    /// connections as `servers`, so the page is only asked of them, never of a connection the
+    /// tracker has meanwhile moved to for another home.
+    func pollDataForPage(sitemapname: String,
+                         pageId: String = "",
+                         longPolling: Bool = false,
+                         onAnyOf servers: Set<ConnectionConfiguration>? = nil) async throws -> OpenHABPage? {
+        try await service(onAnyOf: servers).pollDataForPage(sitemapname: sitemapname, pageId: pageId, longPolling: longPolling)
     }
 
     func runNow(ruleUID: String, payload: [String: String]) async throws {

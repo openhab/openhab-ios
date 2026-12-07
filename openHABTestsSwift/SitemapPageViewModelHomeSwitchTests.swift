@@ -134,6 +134,38 @@ struct SitemapPageViewModelHomeSwitchTests {
         #expect(!vm.belongsToCurrentHome(local(of: holiday)))
     }
 
+    @Test("A linked page of the previous home never restarts on the next home's connection")
+    func linkedPageStaysWithItsHome() throws {
+        let vm = SitemapPageViewModel(pageUrl: "http://home.local/rest/sitemaps/myHome/0001", title: "Linked", widgets: [])
+        let myHome = try home(sitemap: "myHome", local: "http://home.local")
+        let holiday = try home(sitemap: "holiday", local: "http://holiday.local")
+        vm.applyHomePreferences(myHome)
+
+        vm.applyHomePreferences(holiday)
+        vm.handleActiveConnectionChange(local(of: holiday))
+        vm.startPageHandling(forceRestart: true, reason: "test")
+
+        #expect(vm.hasLeftHome)
+        #expect(!vm.belongsToCurrentHome(local(of: holiday)))
+        #expect(!vm.belongsToCurrentHome(local(of: myHome)))
+        #expect(vm.openAPIService == nil)
+    }
+
+    @Test("A linked page stays stopped when its home becomes active again")
+    func linkedPageStaysStoppedOnReturn() throws {
+        let vm = SitemapPageViewModel(pageUrl: "http://home.local/rest/sitemaps/myHome/0001", title: "Linked", widgets: [])
+        let myHome = try home(sitemap: "myHome", local: "http://home.local")
+        let holiday = try home(sitemap: "holiday", local: "http://holiday.local")
+        vm.applyHomePreferences(myHome)
+        vm.applyHomePreferences(holiday)
+
+        vm.applyHomePreferences(myHome)
+        vm.handleActiveConnectionChange(local(of: myHome))
+
+        #expect(vm.hasLeftHome)
+        #expect(vm.openAPIService == nil)
+    }
+
     /// A root page view model that starts no observers, so only the preferences a test applies count.
     private func makeViewModel() -> SitemapPageViewModel {
         SitemapPageViewModel(widgets: [])

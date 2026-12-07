@@ -316,7 +316,9 @@ final class UserData {
             }
         }
         currentlyLoadingSitemap = sitemapName
-        pageHandlingServers = AppSettings.shared.activeHome?.serverConnections
+        // The sitemap is the active home's: every request of this task goes to its connections.
+        let servers = AppSettings.shared.activeHome?.serverConnections
+        pageHandlingServers = servers
         taskGeneration += 1
         let capturedGeneration = taskGeneration
 
@@ -341,12 +343,12 @@ final class UserData {
 
                 // The sitemap is the active home's: right after a home switch the connection
                 // can still be to the previous home's server, which doesn't know it.
-                var connectionInfo = await waitForActiveHomeConnection()
+                var connectionInfo = await waitForActiveHomeConnection(servers)
 
                 if connectionInfo == nil {
                     Logger.userData.warning("No connection to the active home after 20 s; restarting network tracking once and retrying")
                     await updateNetwork()
-                    connectionInfo = await waitForActiveHomeConnection()
+                    connectionInfo = await waitForActiveHomeConnection(servers)
                 }
 
                 guard let connectionInfo else {
@@ -371,7 +373,12 @@ final class UserData {
                         show(page)
                     }
                     let eventPageId = [page?.pageId, pageId].compactMap(\.self).first { !$0.isEmpty } ?? sitemapName
-                    guard await !followEvents(sitemapName: sitemapName, pageId: eventPageId, connectionInfo: connectionInfo) else {
+                    guard await !followEvents(
+                        sitemapName: sitemapName,
+                        pageId: eventPageId,
+                        connectionInfo: connectionInfo,
+                        servers: servers
+                    ) else {
                         return
                     }
                     Logger.userData.info("Sitemap events unavailable for \(sitemapName), falling back to long polling")
@@ -415,11 +422,10 @@ final class UserData {
         }
     }
 
-    /// The active connection as soon as it is to one of the active home's servers, or nil after
-    /// the timeout. Before the iPhone has sent a home, any connection counts.
-    private func waitForActiveHomeConnection(timeoutSeconds: Double = 20) async -> ConnectionInfo? {
+    /// The active connection as soon as it is one of the home's `servers`, or nil after the
+    /// timeout. Before the iPhone has sent a home, `servers` is nil and any connection counts.
+    private func waitForActiveHomeConnection(_ servers: Set<ConnectionConfiguration>?, timeoutSeconds: Double = 20) async -> ConnectionInfo? {
         await withTaskGroup(of: ConnectionInfo?.self) { group in
-            let servers = AppSettings.shared.activeHome?.serverConnections
             group.addTask { await NetworkTracker.shared.waitForActiveConnection(toAnyOf: servers) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
@@ -578,13 +584,16 @@ final class UserData {
 private extension UserData {
     /// Follows the page through the server's sitemap events until the task is cancelled. Returns
     /// `false` when the events aren't available, so the caller falls back to long polling.
-    func followEvents(sitemapName: String, pageId: String, connectionInfo: ConnectionInfo) async -> Bool {
+    func followEvents(sitemapName: String,
+                      pageId: String,
+                      connectionInfo: ConnectionInfo,
+                      servers: Set<ConnectionConfiguration>?) async -> Bool {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connectionInfo)
         // Only the home's servers know the sitemap: the stream doesn't follow a switch to another home's.
         let stream = await sitemapEventStream.stream(
             sitemap: sitemapName,
             pageId: pageId,
-            servers: AppSettings.shared.activeHome?.serverConnections
+            servers: servers
         )
         var hasConnected = false
         var reloadTask: Task<Void, Never>?
@@ -593,7 +602,7 @@ private extension UserData {
         // leave missed changes on screen. A newer reload replaces a pending one.
         func reload() {
             reloadTask?.cancel()
-            reloadTask = Task { await self.reloadPageUntilShown(sitemapName: sitemapName, pageId: pageId) }
+            reloadTask = Task { await self.reloadPageUntilShown(sitemapName: sitemapName, pageId: pageId, servers: servers) }
         }
 
         for await output in stream {
@@ -657,22 +666,24 @@ private extension UserData {
     }
 
     /// Fetches the page again until it is shown or the task is cancelled.
-    func reloadPageUntilShown(sitemapName: String, pageId: String) async {
+    func reloadPageUntilShown(sitemapName: String, pageId: String, servers: Set<ConnectionConfiguration>?) async {
         var failedAttempts = 0
         while !Task.isCancelled {
-            guard await !reloadPage(sitemapName: sitemapName, pageId: pageId) else { return }
+            guard await !reloadPage(sitemapName: sitemapName, pageId: pageId, servers: servers) else { return }
             failedAttempts += 1
             try? await Task.sleep(for: SitemapUpdatePolicy.reloadRetryDelay(afterFailedAttempts: failedAttempts))
         }
     }
 
-    /// Fetches the page again over whichever connection is active now, and shows it with the
-    /// events that arrived meanwhile applied on top. Returns whether it was shown.
-    func reloadPage(sitemapName: String, pageId: String) async -> Bool {
+    /// Fetches the page again over the active connection, once it is one of the home's
+    /// `servers`, and shows it with the events that arrived meanwhile applied on top. Returns
+    /// whether it was shown. During a home switch the tracker can already be on the next home's
+    /// server, which doesn't know this sitemap.
+    func reloadPage(sitemapName: String, pageId: String, servers: Set<ConnectionConfiguration>?) async -> Bool {
         let reload = eventsDuringReload.beginReload()
         let page: OpenHABPage?
         do {
-            page = try await NetworkTracker.shared.pollDataForPage(sitemapname: sitemapName, pageId: pageId)
+            page = try await NetworkTracker.shared.pollDataForPage(sitemapname: sitemapName, pageId: pageId, onAnyOf: servers)
         } catch {
             eventsDuringReload.endReload(reload)
             if !(error is CancellationError) {

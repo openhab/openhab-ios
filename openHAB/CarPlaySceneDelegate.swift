@@ -77,13 +77,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let current = await Preferences.shared.currentHomePreferences
             var lastHome = current.id
             var lastSitemap = current.sitemapForCarPlay
+            var lastServers = current.serverConnections
             for await prefs in await Preferences.shared.currentHomePreferencesStream {
                 guard !Task.isCancelled else { break }
                 let newSitemap = prefs.sitemapForCarPlay
+                let newServers = prefs.serverConnections
                 // Two homes can name their CarPlay sitemaps alike: a home switch restarts too.
-                guard newSitemap != lastSitemap || prefs.id != lastHome else { continue }
+                // The stream only follows the connections it started with: an edited URL or
+                // credentials restart it on the new ones.
+                guard newSitemap != lastSitemap || prefs.id != lastHome || newServers != lastServers else { continue }
                 lastHome = prefs.id
                 lastSitemap = newSitemap
+                lastServers = newServers
                 // Sitemap selection changed — full restart needed (different page/subscription).
                 await MainActor.run { self?.startStreaming() }
             }
