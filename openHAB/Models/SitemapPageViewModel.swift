@@ -38,7 +38,16 @@ class SitemapPageViewModel: ObservableObject {
     private(set) var rowInputLayoutVersion = 0
 
     let networkTracker = MainActorNetworkTracker.shared
-    var openAPIService: OpenAPIService?
+    /// Made only for a connection of the page's home. Commands queued while there was none are
+    /// sent as soon as there is one.
+    var openAPIService: OpenAPIService? {
+        didSet {
+            if openAPIService != nil {
+                flushQueuedCommands()
+            }
+        }
+    }
+
     private var activeConnectionInfo: ConnectionInfo?
     var serverProperties: OpenHABServerProperties?
     private var pageHandlingTask: Task<Void, Never>?
@@ -77,10 +86,9 @@ class SitemapPageViewModel: ObservableObject {
     private var foregroundObserverTask: Task<Void, Never>?
     private var preferencesObserverTask: Task<Void, Never>?
     private var rowInputRebuildTask: Task<Void, Never>?
-    /// The current home and the URLs of its servers, from the preferences stream; nil until it
-    /// first reports. The sitemap is the home's, so only its servers are asked for it.
-    private var homeId: UUID?
-    private(set) var homeServerURLs: Set<String>?
+    /// The current home, from the preferences stream; nil until it first reports. The sitemap is
+    /// the home's, so only a connection made for it is used.
+    private(set) var homeId: UUID?
     /// Whether page handling was put off because the home was not known yet.
     private(set) var isWaitingForHome = false
 
@@ -333,14 +341,13 @@ extension SitemapPageViewModel {
         activePageHandlingID = nil
     }
 
-    /// Takes the current home's preferences: its servers, and for the root page its sitemap.
+    /// Takes the current home's preferences: its id, and for the root page its sitemap.
     /// Linked pages keep the sitemap their caller set, and stop when the home changes, since it
     /// is the previous home's.
     func applyHomePreferences(_ prefs: HomePreferences) {
         let homeWasKnown = homeId != nil
         let homeDidChange = homeWasKnown && homeId != prefs.id
         homeId = prefs.id
-        homeServerURLs = prefs.serverURLs
 
         if isLinkedPage {
             if homeDidChange {
@@ -374,20 +381,30 @@ extension SitemapPageViewModel {
         startPageHandling(forceRestart: true, reason: homeDidChange ? "home-switched" : "settings-updated")
     }
 
-    /// Whether `connection` is to one of the current home's servers. False while the home is not
-    /// known yet: a page made during a home switch can't tell the new home's server from the
+    /// Whether `connection` was made for the current home. False while the home is not known
+    /// yet: a page made during a home switch can't tell the new home's connection from the
     /// previous one's until the preferences stream reports, which it does right away.
     func belongsToCurrentHome(_ connection: ConnectionInfo) -> Bool {
-        homeServerURLs?.contains(connection.configuration.url) ?? false
+        connection.isFor(home: homeId)
     }
 
-    /// Stops loading while the active connection is to another home's server, as during a home
+    /// The active connection once it was made for the current home; before the home is known,
+    /// any, which the caller then checks with `belongsToCurrentHome`.
+    private func waitForCurrentHomeConnection() async -> ConnectionInfo? {
+        if let homeId {
+            await NetworkTracker.shared.waitForActiveConnection(for: homeId)
+        } else {
+            await NetworkTracker.shared.waitForActiveConnection()
+        }
+    }
+
+    /// Stops loading while the active connection is for another home, as during a home
     /// switch, where the new home and its connection arrive one after the other. The page starts
     /// again when the other one arrives: the connection through `handleActiveConnectionChange`,
     /// the home through `applyHomePreferences`.
     private func waitForCurrentHomeConnection(reason: String) {
         logger.info("Waiting for a connection to the current home (reason: \(reason, privacy: .public))")
-        isWaitingForHome = homeServerURLs == nil
+        isWaitingForHome = homeId == nil
         pageHandlingTask?.cancel()
         pageHandlingTask = nil
         sseStreamTask?.cancel()
@@ -662,7 +679,7 @@ extension SitemapPageViewModel {
         }
         activeConnectionInfo = nil
 
-        guard let activeConnection = await NetworkTracker.shared.waitForActiveConnection() else {
+        guard let activeConnection = await waitForCurrentHomeConnection() else {
             logger.error("Failed to establish connection within timeout")
             isLoading = false
             isUpdating = false
@@ -910,7 +927,7 @@ extension SitemapPageViewModel {
     }
 
     private func setupConnection() async throws {
-        guard let activeConnection = await NetworkTracker.shared.waitForActiveConnection() else {
+        guard let activeConnection = await waitForCurrentHomeConnection() else {
             throw SitemapPageError.noActiveConnection
         }
         // Another home's server would discover, and save, a sitemap of the wrong home.

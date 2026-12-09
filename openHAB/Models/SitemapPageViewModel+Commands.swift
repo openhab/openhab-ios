@@ -109,12 +109,19 @@ extension SitemapPageViewModel {
         }
     }
 
+    /// Sends the queued commands once the tracker is connected and the page has a service, which
+    /// is made only for its home's connection. Commands of a previous home are dropped.
     func flushQueuedCommands() {
-        guard trackerStatus == .connected, !queuedCommands.isEmpty else { return }
+        guard trackerStatus == .connected, openAPIService != nil, !queuedCommands.isEmpty else { return }
         let queued = queuedCommands
         queuedCommands.removeAll()
         for (itemname, queuedCommand) in queued {
             guard commandStateVersions[itemname] == queuedCommand.version else { continue }
+            guard queuedCommand.homeId == homeId else {
+                logger.info("Dropping a queued command of another home for \(itemname, privacy: .public)")
+                setCommandState(.idle, for: itemname)
+                continue
+            }
             sendCommandNow(itemname: itemname, command: queuedCommand.command, version: queuedCommand.version)
         }
     }
@@ -122,8 +129,10 @@ extension SitemapPageViewModel {
     func sendCommand(itemname: String, command: String, origin: CommandSendOrigin) {
         logger.debug("Dispatching command origin=\(origin.rawValue, privacy: .public), item=\(itemname, privacy: .public), command=\(command, privacy: .private(mask: .hash))")
         let version = nextCommandVersion(for: itemname)
-        if trackerStatus != .connected {
-            queuedCommands[itemname] = QueuedCommand(command: command, version: version)
+        // Without a service, e.g. while the page waits for its home's connection, the command
+        // waits too: sending it would do nothing.
+        if trackerStatus != .connected || openAPIService == nil {
+            queuedCommands[itemname] = QueuedCommand(command: command, version: version, homeId: homeId)
             setCommandState(.queued, for: itemname)
             return
         }
@@ -131,13 +140,19 @@ extension SitemapPageViewModel {
     }
 
     func sendCommandNow(itemname: String, command: String, version: Int) {
+        // Reporting success for a command that went nowhere would hide the failure.
+        guard let service = openAPIService else {
+            logger.info("No service for the command to \(itemname, privacy: .public)")
+            handleCommandFailure(for: itemname, version: version, errorDescription: SitemapPageError.noActiveConnection.localizedDescription)
+            return
+        }
         setCommandState(.sending, for: itemname)
         let deviceId = UIDevice.current.identifierForVendor?.uuidString
         let sourcePrefix = pageId.isEmpty ? nil : "org.openhab.ui.basic$\(defaultSitemap):\(pageId)"
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await openAPIService?.sendItemCommand(
+                try await service.sendItemCommand(
                     itemname: itemname,
                     command: command,
                     sourcePrefix: sourcePrefix,

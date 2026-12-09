@@ -396,35 +396,116 @@ struct NetworkTrackerNetworkLossTests {
     }
 }
 
-// MARK: - Waiting for a connection to given servers
+// MARK: - Home ids
 
-@Suite("NetworkTracker.waitForActiveConnection(toAnyOf:)")
-struct NetworkTrackerWaitForServersTests {
-    @Test("Returns the active connection when it is to one of the servers")
-    func returnsConnectionToListedServer() async {
+@Suite("NetworkTracker home ids")
+struct NetworkTrackerHomeTests {
+    @Test("Tracking a home stamps its id on the tracker and its connection")
+    func trackingForHome() async throws {
+        let home = try JSONDecoder().decode(HomePreferences.self, from: Data(#"{"id":"\#(UUID().uuidString)"}"#.utf8))
         let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
-        await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
 
-        let connection = await tracker.waitForActiveConnection(toAnyOf: [defaultMockConfig.url, "https://remote.home"])
+        await tracker.startTracking(for: home)
 
-        #expect(connection?.configuration.url == defaultMockConfig.url)
+        #expect(await tracker.homeId == home.id)
+        let connection = await tracker.waitForActiveConnection(for: home.id)
+        #expect(connection?.homeId == home.id)
+        #expect(connection?.isFor(home: home.id) == true)
         await tracker.stopTracking()
     }
 
-    @Test("Doesn't return a connection to another server, e.g. the previous home's")
-    func skipsConnectionToOtherServer() async {
+    @Test("Another home, even with the same connections, is published with no connection first")
+    func switchPublishesHomeWithoutConnection() async {
+        let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
+        let previousHome = UUID()
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: previousHome)
+        #expect(await tracker.waitForActiveConnection(for: previousHome) != nil)
+        let states = await tracker.stateStream()
+
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+
+        let first = await firstState(in: states) { $0.homeId == home }
+        #expect(first != nil)
+        #expect(first?.activeConnection == nil)
+        #expect(await tracker.waitForActiveConnection(for: home)?.homeId == home)
+        await tracker.stopTracking()
+    }
+
+    @Test("Doesn't return another home's connection")
+    func waitSkipsOtherHome() async {
         let tracker = NetworkTracker(
             monitor: MockPathMonitor(),
             connectionPool: ConnectionPool { _ in MockOpenAPIService(returnedVersion: 8) },
             failureTracker: ConnectionFailureTracker(),
             timeout: 1
         )
-        await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
-        #expect(await tracker.waitForActiveConnection() != nil)
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home) != nil)
 
-        let connection = await tracker.waitForActiveConnection(toAnyOf: ["http://other-home"])
+        #expect(await tracker.waitForActiveConnection(for: UUID()) == nil)
+        await tracker.stopTracking()
+    }
 
-        #expect(connection == nil)
+    @Test("A connection the previous home's probe finds after a switch is dropped")
+    func dropsPreviousHomesLateConnection() async throws {
+        let previousConfig = ConnectionConfiguration(url: "http://previous-home", username: "", password: "", priority: 0)
+        let slow = MockOpenAPIService(returnedVersion: 8, rootVersionDelay: .milliseconds(400))
+        let fast = MockOpenAPIService(returnedVersion: 8)
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { $0.url == previousConfig.url ? slow : fast },
+            failureTracker: ConnectionFailureTracker()
+        )
+        let previousHome = UUID()
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [previousConfig], homeId: previousHome)
+        // The previous home's probe is now waiting for its server's answer.
+        try await Task.sleep(for: .milliseconds(100))
+
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home)?.configuration.url == defaultMockConfig.url)
+        try await Task.sleep(for: .milliseconds(600))
+
+        let active = await tracker.activeConnection
+        #expect(active?.configuration.url == defaultMockConfig.url)
+        #expect(active?.homeId == home)
+        #expect(await tracker.status == .connected)
+        await tracker.stopTracking()
+    }
+
+    @Test("A command for another home than the tracked one isn't sent")
+    func sendRefusesOtherHome() async throws {
+        let service = MockOpenAPIService(returnedVersion: 8)
+        let tracker = makeTracker(service: service)
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home) != nil)
+
+        await #expect(throws: NetworkTrackerError.otherHome) {
+            try await tracker.send(to: "Light", command: "ON", home: UUID())
+        }
+        try await tracker.send(to: "Light", command: "ON", home: home)
+
+        #expect(await service.sendCommandCallCount == 1)
+        await tracker.stopTracking()
+    }
+
+    @Test("A credential edit of the same home keeps its id")
+    func credentialEditKeepsHome() async {
+        let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home) != nil)
+        var edited = defaultMockConfig
+        edited.password = "changed"
+
+        await tracker.startTracking(connectionConfigurations: [edited], homeId: home)
+
+        let connection = await tracker.waitForActiveConnection(for: home)
+        #expect(connection?.configuration.password == "changed")
+        #expect(connection?.homeId == home)
         await tracker.stopTracking()
     }
 }
