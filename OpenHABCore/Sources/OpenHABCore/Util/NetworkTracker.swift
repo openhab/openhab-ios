@@ -282,7 +282,9 @@ public actor NetworkTracker {
     }
 
     /// This function will pause execution until either an active connection was found or the timeout has been reached
-    public func waitForActiveConnection() async -> ConnectionInfo? {
+    /// - Parameter serverURLs: Waits for a connection to one of these servers, e.g. a home's
+    ///   `serverURLs` while the tracker may still be connected to the previous home's. Nil takes any.
+    public func waitForActiveConnection(toAnyOf serverURLs: Set<String>? = nil) async -> ConnectionInfo? {
         guard status != .stopped else {
             Logger.networkTracker.info("NetworkTracker: No connection from stopped network tracker possible")
             return nil
@@ -294,10 +296,13 @@ public actor NetworkTracker {
         return try? await withThrowingTimeout(seconds: networkTimeout) { [self] in
             Logger.networkTracker.info("NetworkTracker: Start waiting for active connection connection with timeout")
             for await state in stateStream() {
-                if let connection = state.activeConnection {
-                    Logger.networkTracker.info("NetworkTracker: active connection received")
-                    return connection
+                guard let connection = state.activeConnection else { continue }
+                guard serverURLs?.contains(connection.configuration.url) ?? true else {
+                    Logger.networkTracker.info("NetworkTracker: active connection is to another server, waiting")
+                    continue
                 }
+                Logger.networkTracker.info("NetworkTracker: active connection received")
+                return connection
             }
             return nil
         }

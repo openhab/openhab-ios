@@ -27,6 +27,13 @@ public actor SitemapEventStream {
     private struct Target: Equatable {
         let sitemap: String
         let pageId: String
+        /// The servers the sitemap belongs to, or nil for any server. A sitemap is named by its
+        /// own server: another server, such as another home's, does not know it.
+        let serverURLs: Set<String>?
+
+        func belongs(to config: ConnectionConfiguration) -> Bool {
+            serverURLs?.contains(config.url) ?? true
+        }
     }
 
     private var continuations = [UUID: AsyncStream<StreamOutput<SitemapEventMessage>>.Continuation]()
@@ -53,9 +60,14 @@ public actor SitemapEventStream {
         self.makeService = makeService
     }
 
-    public func stream(sitemap: String, pageId: String) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
+    /// - Parameter serverURLs: The URLs of the servers that know `sitemap`, e.g. the local and
+    ///   remote URL of its home. On a connection to any other server the stream does not listen.
+    ///   Nil listens on any server.
+    public func stream(sitemap: String,
+                       pageId: String,
+                       serverURLs: Set<String>? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
         isStopped = false
-        let target = Target(sitemap: sitemap, pageId: pageId)
+        let target = Target(sitemap: sitemap, pageId: pageId, serverURLs: serverURLs)
         if currentTarget != target {
             Logger.restAPI.info("Sitemap SSE target set to \(sitemap)/\(pageId)")
             currentTarget = target
@@ -136,7 +148,7 @@ public actor SitemapEventStream {
     /// for a page that is off screen.
     private func restartListeningIfNeeded() {
         guard !isStopped, !continuations.isEmpty, listenTask == nil else { return }
-        guard let cfg = currentConfig, let target = currentTarget else { return }
+        guard let cfg = currentConfig, let target = currentTarget, target.belongs(to: cfg) else { return }
         Logger.restAPI.info("Starting sitemap SSE listener for \(target.sitemap)/\(target.pageId)")
         listenTask = Task { await listen(using: cfg, target: target) }
     }
@@ -145,6 +157,14 @@ public actor SitemapEventStream {
         guard !isStopped, !continuations.isEmpty else { return }
         guard let cfg = currentConfig, let target = currentTarget else {
             broadcast(.disconnected(nil))
+            return
+        }
+        // The server does not know this sitemap: the consumer starts a stream for the server's
+        // own sitemap once it has one.
+        guard target.belongs(to: cfg) else {
+            Logger.restAPI.info("Sitemap SSE: \(target.sitemap) does not belong to the active server, not listening")
+            listenTask?.cancel()
+            listenTask = nil
             return
         }
         Logger.restAPI.info("Starting sitemap SSE listener for \(target.sitemap)/\(target.pageId)")

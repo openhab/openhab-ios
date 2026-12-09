@@ -396,6 +396,39 @@ struct NetworkTrackerNetworkLossTests {
     }
 }
 
+// MARK: - Waiting for a connection to given servers
+
+@Suite("NetworkTracker.waitForActiveConnection(toAnyOf:)")
+struct NetworkTrackerWaitForServersTests {
+    @Test("Returns the active connection when it is to one of the servers")
+    func returnsConnectionToListedServer() async {
+        let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
+
+        let connection = await tracker.waitForActiveConnection(toAnyOf: [defaultMockConfig.url, "https://remote.home"])
+
+        #expect(connection?.configuration.url == defaultMockConfig.url)
+        await tracker.stopTracking()
+    }
+
+    @Test("Doesn't return a connection to another server, e.g. the previous home's")
+    func skipsConnectionToOtherServer() async {
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { _ in MockOpenAPIService(returnedVersion: 8) },
+            failureTracker: ConnectionFailureTracker(),
+            timeout: 1
+        )
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
+        #expect(await tracker.waitForActiveConnection() != nil)
+
+        let connection = await tracker.waitForActiveConnection(toAnyOf: ["http://other-home"])
+
+        #expect(connection == nil)
+        await tracker.stopTracking()
+    }
+}
+
 // MARK: - Connection lifecycle (Swift Testing)
 
 @Suite("NetworkTracker connection lifecycle")

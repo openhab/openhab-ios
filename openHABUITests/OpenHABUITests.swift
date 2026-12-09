@@ -25,6 +25,10 @@ import XCTest
 class OpenHABUITests: XCTestCase {
     private var app: XCUIApplication!
 
+    private var homeTab: XCUIElement {
+        app.links.matching(NSPredicate(format: "label BEGINSWITH %@", "house_fill")).firstMatch
+    }
+
     override func setUp() async throws {
         try await super.setUp()
         continueAfterFailure = false
@@ -126,10 +130,6 @@ class OpenHABUITests: XCTestCase {
             XCTAssertLessThan(attempt, 2, "The page \(identifier) should be shown")
         }
         settle(3)
-    }
-
-    private var homeTab: XCUIElement {
-        app.links.matching(NSPredicate(format: "label BEGINSWITH %@", "house_fill")).firstMatch
     }
 
     private func openSitemap(_ identifier: String) {
