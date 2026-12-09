@@ -9,28 +9,30 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import Foundation
 @testable import OpenHABCore
 import Testing
 
 struct ItemEventStreamTrackedItemsTests {
-    @Test("Items of a home are only asked for on that home's servers")
-    func homeItemsOnHomeServers() async {
+    @Test("Items of a home are only asked for on a connection made for that home")
+    func homeItemsOnHomeConnection() async {
         let stream = ItemEventStream()
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", serverURLs: ["http://192.168.2.10:8080", "https://home.example"])
+        let home = UUID()
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", homeId: home)
 
-        #expect(await stream.trackedItems(on: "http://192.168.2.10:8080") == ["AussenShellyHT_temperature"])
-        #expect(await stream.trackedItems(on: "https://home.example") == ["AussenShellyHT_temperature"])
-        #expect(await stream.trackedItems(on: "https://192.168.3.10:8443").isEmpty)
-        #expect(await stream.trackedItems(on: nil).isEmpty)
+        #expect(await stream.trackedItems(onHome: home) == ["AussenShellyHT_temperature"])
+        #expect(await stream.trackedItems(onHome: UUID()).isEmpty)
+        #expect(await stream.trackedItems(onHome: nil).isEmpty)
     }
 
-    @Test("Items without servers are asked for on any server, alongside a home's own")
-    func itemsWithoutServers() async {
+    @Test("Items without a home are asked for on any connection, alongside a home's own")
+    func itemsWithoutHome() async {
         let stream = ItemEventStream()
+        let home = UUID()
         await stream.setItems(["NotificationItem"], for: "default")
-        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", serverURLs: ["http://192.168.2.10:8080"])
+        await stream.setItems(["AussenShellyHT_temperature"], for: "widget", homeId: home)
 
-        #expect(await stream.trackedItems(on: "https://192.168.3.10:8443") == ["NotificationItem"])
-        #expect(await stream.trackedItems(on: "http://192.168.2.10:8080") == ["NotificationItem", "AussenShellyHT_temperature"])
+        #expect(await stream.trackedItems(onHome: UUID()) == ["NotificationItem"])
+        #expect(await stream.trackedItems(onHome: home) == ["NotificationItem", "AussenShellyHT_temperature"])
     }
 }

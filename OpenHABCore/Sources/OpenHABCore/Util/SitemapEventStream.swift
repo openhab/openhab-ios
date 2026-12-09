@@ -27,12 +27,12 @@ public actor SitemapEventStream {
     private struct Target: Equatable {
         let sitemap: String
         let pageId: String
-        /// The servers the sitemap belongs to, or nil for any server. A sitemap is named by its
-        /// own server: another server, such as another home's, does not know it.
-        let serverURLs: Set<String>?
+        /// The home the sitemap belongs to, or nil for any. A sitemap is named by its home's
+        /// server: another home's server does not know it.
+        let homeId: UUID?
 
-        func belongs(to config: ConnectionConfiguration) -> Bool {
-            serverURLs?.contains(config.url) ?? true
+        func belongs(toHome connectionHomeId: UUID?) -> Bool {
+            homeId.map { $0 == connectionHomeId } ?? true
         }
     }
 
@@ -40,6 +40,8 @@ public actor SitemapEventStream {
     private var listenTask: Task<Void, Never>?
     private var networkMonitoringTask: Task<Void, Never>?
     private var currentConfig: ConnectionConfiguration?
+    /// The home the current connection was made for.
+    private var currentHomeId: UUID?
     private var currentTarget: Target?
     private var isStopped = false
     private var lastEventTime = Date.now
@@ -60,14 +62,13 @@ public actor SitemapEventStream {
         self.makeService = makeService
     }
 
-    /// - Parameter serverURLs: The URLs of the servers that know `sitemap`, e.g. the local and
-    ///   remote URL of its home. On a connection to any other server the stream does not listen.
-    ///   Nil listens on any server.
+    /// - Parameter homeId: The home of `sitemap`. On a connection made for any other home the
+    ///   stream does not listen. Nil listens on any connection.
     public func stream(sitemap: String,
                        pageId: String,
-                       serverURLs: Set<String>? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
+                       homeId: UUID? = nil) -> AsyncStream<StreamOutput<SitemapEventMessage>> {
         isStopped = false
-        let target = Target(sitemap: sitemap, pageId: pageId, serverURLs: serverURLs)
+        let target = Target(sitemap: sitemap, pageId: pageId, homeId: homeId)
         if currentTarget != target {
             Logger.restAPI.info("Sitemap SSE target set to \(sitemap)/\(pageId)")
             currentTarget = target
@@ -131,9 +132,10 @@ public actor SitemapEventStream {
     func updateConnection(_ info: ConnectionInfo?) {
         let newConfig = info?.configuration
 
-        guard currentConfig != newConfig else { return }
+        guard currentConfig != newConfig || currentHomeId != info?.homeId else { return }
 
         currentConfig = info?.configuration
+        currentHomeId = info?.homeId
 
         Logger.restAPI.info("Network changed – restarting sitemap SSE connection")
 
@@ -148,7 +150,7 @@ public actor SitemapEventStream {
     /// for a page that is off screen.
     private func restartListeningIfNeeded() {
         guard !isStopped, !continuations.isEmpty, listenTask == nil else { return }
-        guard let cfg = currentConfig, let target = currentTarget, target.belongs(to: cfg) else { return }
+        guard let cfg = currentConfig, let target = currentTarget, target.belongs(toHome: currentHomeId) else { return }
         Logger.restAPI.info("Starting sitemap SSE listener for \(target.sitemap)/\(target.pageId)")
         listenTask = Task { await listen(using: cfg, target: target) }
     }
@@ -159,10 +161,10 @@ public actor SitemapEventStream {
             broadcast(.disconnected(nil))
             return
         }
-        // The server does not know this sitemap: the consumer starts a stream for the server's
-        // own sitemap once it has one.
-        guard target.belongs(to: cfg) else {
-            Logger.restAPI.info("Sitemap SSE: \(target.sitemap) does not belong to the active server, not listening")
+        // The connection is another home's, whose server does not know this sitemap: the
+        // consumer starts a stream for that home's own sitemap once it has one.
+        guard target.belongs(toHome: currentHomeId) else {
+            Logger.restAPI.info("Sitemap SSE: \(target.sitemap) does not belong to the connection's home, not listening")
             listenTask?.cancel()
             listenTask = nil
             return

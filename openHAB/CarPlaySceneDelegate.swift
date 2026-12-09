@@ -63,8 +63,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: - Streaming
 
-    private func startStreaming() {
+    /// - Parameter showingPlaceholder: Replaces the page on screen at once, e.g. on a home switch,
+    ///   where it is the previous home's until the next one's has loaded, and its buttons act on
+    ///   that home's server.
+    private func startStreaming(showingPlaceholder: Bool = false) {
         streamTask?.cancel()
+        if showingPlaceholder {
+            refreshTask?.cancel()
+            refreshTask = nil
+            currentPage = nil
+            currentService = nil
+            showPlaceholder(message: String(localized: "Loading sitemap…"))
+        }
         streamTask = Task { [weak self] in await self?.runStream() }
     }
 
@@ -82,10 +92,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 let newSitemap = prefs.sitemapForCarPlay
                 // Two homes can name their CarPlay sitemaps alike: a home switch restarts too.
                 guard newSitemap != lastSitemap || prefs.id != lastHome else { continue }
+                let homeChanged = prefs.id != lastHome
                 lastHome = prefs.id
                 lastSitemap = newSitemap
                 // Sitemap selection changed — full restart needed (different page/subscription).
-                await MainActor.run { self?.startStreaming() }
+                await MainActor.run { self?.startStreaming(showingPlaceholder: homeChanged) }
             }
         }
     }
@@ -94,20 +105,29 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func runStream() async {
         let prefs = await Preferences.shared.currentHomePreferences
         await NetworkTracker.shared.startTracking(for: prefs)
-        // The sitemap is this home's: right after a home switch the connection can still be to
-        // the previous home's server, which doesn't know it.
-        guard let connection = await NetworkTracker.shared.waitForActiveConnection(toAnyOf: prefs.serverURLs) else {
-            Logger.carPlay.warning("CarPlay: no active connection")
-            return
+        // The sitemap is this home's: right after a home switch the connection can still be the
+        // previous home's, whose server doesn't know it.
+        // Waits until there is one, showing so meanwhile, instead of giving up after the
+        // tracker's timeout: nothing else restarts the stream once the home is reachable.
+        var connection = await NetworkTracker.shared.waitForActiveConnection(for: prefs.id)
+        var isShowingNoConnection = false
+        while connection == nil {
+            guard !Task.isCancelled else { return }
+            Logger.carPlay.warning("CarPlay: no connection to the home, retrying")
+            if !isShowingNoConnection {
+                isShowingNoConnection = true
+                showPlaceholder(message: String(localized: "no_active_connection"))
+            }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await NetworkTracker.shared.startTracking(for: prefs)
+            connection = await NetworkTracker.shared.waitForActiveConnection(for: prefs.id)
         }
-        guard !Task.isCancelled else { return }
+        guard let connection, !Task.isCancelled else { return }
         let sitemapName = prefs.sitemapForCarPlay
         guard !sitemapName.isEmpty else {
             Logger.carPlay.info("CarPlay: no sitemap configured")
-            interfaceController?.setRootTemplate(
-                placeholderTemplate(message: String(localized: "carplay_not_configured_detail")),
-                animated: false, completion: nil
-            )
+            showPlaceholder(message: String(localized: "carplay_not_configured_detail"))
             return
         }
         do {
@@ -122,7 +142,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
             let serverProps = try? await service.getRoot()
             if serverProps?.hasSseSupport() == true {
-                await runSSE(sitemapName: sitemapName, connection: connection, serverURLs: prefs.serverURLs)
+                await runSSE(sitemapName: sitemapName, connection: connection, homeId: prefs.id)
             } else {
                 await runLongPoll(sitemapName: sitemapName, pageId: page.pageId, service: service)
             }
@@ -132,11 +152,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     @MainActor
-    private func runSSE(sitemapName: String, connection: ConnectionInfo, serverURLs: Set<String>) async {
+    private func runSSE(sitemapName: String, connection: ConnectionInfo, homeId: UUID) async {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connection)
         let pageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
-        // Only the home's servers know the sitemap: the stream doesn't follow a switch to another home's.
-        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, serverURLs: serverURLs)
+        // Only the home's server knows the sitemap: the stream doesn't follow a switch to another home.
+        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: homeId)
         Logger.carPlay.info("CarPlay SSE starting for \(sitemapName)/\(pageId)")
 
         // Refresh on reconnect so structural changes missed during a disconnect are caught.
@@ -238,10 +258,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         )
 
         guard !widgets.isEmpty else {
-            currentGridTemplate = nil
-            gridButtonsByWidgetId.removeAll()
-            gridButtonOrder = []
-            interfaceController?.setRootTemplate(placeholderTemplate(), animated: false, completion: nil)
+            showPlaceholder()
             return
         }
 
@@ -379,6 +396,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 }
             }
         }
+    }
+
+    /// Replaces the grid with a placeholder. The grid is no longer on screen: the next page
+    /// installs a new one, rather than updating this one in place behind the placeholder.
+    @MainActor
+    private func showPlaceholder(message: String? = nil) {
+        currentGridTemplate = nil
+        gridButtonsByWidgetId.removeAll()
+        gridButtonOrder = []
+        interfaceController?.setRootTemplate(placeholderTemplate(message: message), animated: false, completion: nil)
     }
 
     private func placeholderButtonImage() -> UIImage {

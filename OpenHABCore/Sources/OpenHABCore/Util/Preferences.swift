@@ -212,13 +212,6 @@ public struct HomePreferences: Codable, Equatable, Sendable {
         return disableRemoteConnection ? [localConnectionConfig] : [localConnectionConfig, remoteConnectionConfig]
     }
 
-    /// The URLs of the home's servers. Sitemap and item names are a home's own: only these
-    /// servers know them, while during a home switch the active connection may still be to
-    /// another home's server.
-    public var serverURLs: Set<String> {
-        Set(trackedConnections.map(\.url))
-    }
-
     fileprivate init(id: UUID) {
         self.id = id
     }

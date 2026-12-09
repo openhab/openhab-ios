@@ -63,10 +63,10 @@ public actor EventStream<Event: Sendable> {
         }
     }
 
-    /// Items of one caller, and the servers that know them; nil for any server.
+    /// Items of one caller, and the home they are of; nil for any home.
     private struct TrackedItems {
         let names: Set<String>
-        let serverURLs: Set<String>?
+        let homeId: UUID?
     }
 
     private var trackedItemsByNamespace: [String: TrackedItems] = [:]
@@ -75,19 +75,23 @@ public actor EventStream<Event: Sendable> {
     private var listenTask: Task<Void, Never>?
     private var networkMonitoringTask: Task<Void, Never>?
     private var currentConfig: ConnectionConfiguration?
+    /// The home the current connection was made for.
+    private var currentHomeId: UUID?
     private var sessionUUID: String?
+    /// Seconds before the next reconnect; reset by the server's "ready".
+    private var backoff: TimeInterval = 1
     private var service: OpenAPIService?
     private var lastEventTime = Date.now
     private let jsonDecoder = JSONDecoder()
 
-    /// The items to ask `serverURL` for: those of every caller whose items it knows. Item names
-    /// are a home's own, and while the home switches, the stream can still be connected to the
-    /// previous home's server.
-    func trackedItems(on serverURL: String?) -> Set<String> {
+    /// The items to ask a connection made for `homeId` for: those of every caller of that home.
+    /// Item names are a home's own, and while the home switches, the stream can still be
+    /// connected to the previous home's server.
+    func trackedItems(onHome homeId: UUID?) -> Set<String> {
         trackedItemsByNamespace.values
             .filter { tracked in
-                guard let serverURLs = tracked.serverURLs else { return true }
-                return serverURL.map(serverURLs.contains) ?? false
+                guard let trackedHome = tracked.homeId else { return true }
+                return trackedHome == homeId
             }
             .reduce(into: Set()) { $0.formUnion($1.names) }
     }
@@ -105,10 +109,10 @@ public actor EventStream<Event: Sendable> {
         }
     }
 
-    /// - Parameter serverURLs: The servers that know the items, e.g. their home's `serverURLs`.
-    ///   They are only asked for on a connection to one of these. Nil asks any server.
-    public func setItems(_ items: [String], for namespace: String, serverURLs: Set<String>? = nil) async {
-        trackedItemsByNamespace[namespace] = TrackedItems(names: Set(items), serverURLs: serverURLs)
+    /// - Parameter homeId: The home the items are of. They are only asked for on a connection
+    ///   made for that home. Nil asks any connection.
+    public func setItems(_ items: [String], for namespace: String, homeId: UUID? = nil) async {
+        trackedItemsByNamespace[namespace] = TrackedItems(names: Set(items), homeId: homeId)
         await sendTrackedItemsIfPossible()
     }
 
@@ -142,9 +146,10 @@ public actor EventStream<Event: Sendable> {
     private func updateConnection(_ info: ConnectionInfo?) {
         let newConfig = info?.configuration
 
-        guard currentConfig != newConfig else { return }
+        guard currentConfig != newConfig || currentHomeId != info?.homeId else { return }
 
         currentConfig = info?.configuration
+        currentHomeId = info?.homeId
 
         Logger.restAPI.info("Network changed – restarting SSE connection")
 
@@ -160,7 +165,7 @@ public actor EventStream<Event: Sendable> {
 
     /// Try and send the item right away, if the connection is not up, they will be sent when its ready
     private func sendTrackedItemsIfPossible() async {
-        let items = trackedItems(on: currentConfig?.url)
+        let items = trackedItems(onHome: currentHomeId)
         guard
             !items.isEmpty,
             let uuid = sessionUUID,
@@ -177,7 +182,7 @@ public actor EventStream<Event: Sendable> {
     }
 
     private func listen(using config: ConnectionConfiguration) async {
-        var backoff: TimeInterval = 1
+        backoff = 1
         let maxBackoff: TimeInterval = 30
 
         while !Task.isCancelled {
@@ -218,8 +223,9 @@ public actor EventStream<Event: Sendable> {
             } catch {
                 broadcast(.disconnected(error))
                 // give a little time before we try connecting again
-                Logger.restAPI.error("SSE error: \(error.localizedDescription, privacy: .public) – retrying in \(backoff, privacy: .public)s")
-                try? await Task.sleep(for: .seconds(backoff))
+                let delay = backoff
+                Logger.restAPI.error("SSE error: \(error.localizedDescription, privacy: .public) – retrying in \(delay, privacy: .public)s")
+                try? await Task.sleep(for: .seconds(delay))
                 backoff = min(backoff * 2, maxBackoff)
             }
         }
@@ -248,6 +254,9 @@ public actor EventStream<Event: Sendable> {
         if case let .event(raw as StateStreamMessage) = msg,
            case let .ready(uuid, _) = raw {
             sessionUUID = uuid
+            // Only a stream the server accepted ends the backoff, not one it closes at once:
+            // that would reconnect every second.
+            backoff = 1
             // Re‑send the item subscription when we have a fresh UUID.
             Task { await self.sendTrackedItemsIfPossible() }
         }
@@ -291,8 +300,8 @@ public extension ItemEventStream {
         await shared.trackItems(items)
     }
 
-    nonisolated static func setItems(_ items: [String], for namespace: String, serverURLs: Set<String>? = nil) async {
-        await shared.setItems(items, for: namespace, serverURLs: serverURLs)
+    nonisolated static func setItems(_ items: [String], for namespace: String, homeId: UUID? = nil) async {
+        await shared.setItems(items, for: namespace, homeId: homeId)
     }
 
     static func startMonitoringNetwork(initialConnection: ConnectionInfo? = nil) async {

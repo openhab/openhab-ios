@@ -101,7 +101,7 @@ class WidgetItemMonitor {
         }
     }
 
-    /// Tracks the items of the current home's widgets on that home's servers only: other homes'
+    /// Tracks the items of the current home's widgets on that home's connection only: other homes'
     /// servers don't know them, and during a home switch the item stream can still be connected
     /// to the previous home's.
     private func updateTrackedItems() async {
@@ -114,7 +114,7 @@ class WidgetItemMonitor {
         }
 
         Logger.widgets.info("Tracking \(itemNames.count) widget items: \(itemNames.joined(separator: ", "))")
-        await ItemEventStream.setItems(itemNames, for: "widget", serverURLs: home.serverURLs)
+        await ItemEventStream.setItems(itemNames, for: "widget", homeId: home.id)
     }
 
     private func handle(_ message: StreamOutput<StateStreamMessage>) async {
