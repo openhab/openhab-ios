@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [Version 3.4.46, Build 344] - 2026-12-06Z
+
+- feat(fastlane): create and upload the App Store screenshots (#1397)
+- fix: track the connections of a home through one function (#1396)
+
+## [Version 3.4.45, Build 343] - 2026-12-05Z
+
+- fix(intents): use the demo connection for the item cache in demo mode (#1395)
+
+## [Version 3.4.44, Build 342] - 2026-12-04Z
+
+- fix(sitemap): show Mapview and Webview when the server reports height 0 (#1394)
+
 ## [Version 3.4.43, Build 341] - 2026-12-02Z
 
 - Reinstate smoother menu section collapsing (#1390)

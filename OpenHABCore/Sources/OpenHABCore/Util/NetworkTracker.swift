@@ -28,12 +28,22 @@ public struct ConnectionInfo: Equatable, Sendable {
     public let configuration: ConnectionConfiguration
     public let version: Int
     public let proxyURL: URL?
+    /// The home this connection was made for; nil when tracking was started without one.
+    /// A consumer acts on a connection only when this is its own home's id: during a home
+    /// switch the new home and its connection reach it one after the other.
+    public let homeId: UUID?
 
     /// Explicit public memberwise initializer
-    public init(configuration: ConnectionConfiguration, version: Int, proxyURL: URL? = nil) {
+    public init(configuration: ConnectionConfiguration, version: Int, proxyURL: URL? = nil, homeId: UUID? = nil) {
         self.configuration = configuration
         self.version = version
         self.proxyURL = proxyURL
+        self.homeId = homeId
+    }
+
+    /// Whether this connection was made for `home`. False for a connection made without a home.
+    public func isFor(home: UUID?) -> Bool {
+        homeId != nil && homeId == home
     }
 }
 
@@ -41,6 +51,8 @@ public struct ConnectionInfo: Equatable, Sendable {
 /// consumers observe one coherent update rather than reconciling several parallel streams.
 public struct NetworkState: Equatable, Sendable, CustomStringConvertible {
     public let activeConnection: ConnectionInfo?
+    /// The home being tracked, also while no connection is active; nil before tracking for a home.
+    public let homeId: UUID?
     public let status: NetworkStatus
     /// When another connection attempt is scheduled, the time it will fire; `nil` otherwise.
     public let nextRetryDate: Date?
@@ -48,11 +60,18 @@ public struct NetworkState: Equatable, Sendable, CustomStringConvertible {
     public let isNetworkAvailable: Bool
 
     public var description: String {
-        "status: \(status.rawValue), activeConnection: \(activeConnection?.configuration.description ?? "nil"), next retry: \(nextRetryDate?.description ?? "nil"), network available: \(isNetworkAvailable ? "yes" : "no")"
+        "home: \(homeId?.uuidString ?? "nil"), status: \(status.rawValue), "
+            + "activeConnection: \(activeConnection?.configuration.description ?? "nil"), "
+            + "next retry: \(nextRetryDate?.description ?? "nil"), network available: \(isNetworkAvailable ? "yes" : "no")"
     }
 
-    public init(activeConnection: ConnectionInfo?, status: NetworkStatus, nextRetryDate: Date?, isNetworkAvailable: Bool) {
+    public init(activeConnection: ConnectionInfo?,
+                homeId: UUID? = nil,
+                status: NetworkStatus,
+                nextRetryDate: Date?,
+                isNetworkAvailable: Bool) {
         self.activeConnection = activeConnection
+        self.homeId = homeId
         self.status = status
         self.nextRetryDate = nextRetryDate
         self.isNetworkAvailable = isNetworkAvailable
@@ -63,12 +82,15 @@ public enum NetworkTrackerError: Error, CustomDebugStringConvertible, Sendable {
     case serviceUnavailable
     case invalidServerVersion
     case noActiveConnection
+    /// The tracker is tracking another home than the one a request was for.
+    case otherHome
 
     public var debugDescription: String {
         switch self {
         case .serviceUnavailable: "Could not create OpenAPIService instance"
         case .invalidServerVersion: "Invalid server version"
         case .noActiveConnection: "No active server found"
+        case .otherHome: "Tracking another home"
         }
     }
 }
@@ -160,6 +182,8 @@ public actor ConnectionFailureTracker {
 public final class MainActorNetworkTracker {
     public static let shared = MainActorNetworkTracker()
     public var activeConnection: ConnectionInfo?
+    /// The home being tracked; see `NetworkTracker.homeId`.
+    public var homeId: UUID?
     public var status: NetworkStatus = .stopped
     public var nextRetryDate: Date?
     public var isNetworkAvailable = true
@@ -168,6 +192,7 @@ public final class MainActorNetworkTracker {
         Task {
             for await state in await tracker.stateStream() {
                 activeConnection = state.activeConnection
+                homeId = state.homeId
                 status = state.status
                 nextRetryDate = state.nextRetryDate
                 isNetworkAvailable = state.isNetworkAvailable
@@ -190,6 +215,9 @@ public actor NetworkTracker {
 
     public private(set) var activeConnection: ConnectionInfo?
     public private(set) var status: NetworkStatus = .stopped
+    /// The home whose connections are tracked; nil before tracking was started for a home.
+    /// Stamped on every connection the tracker makes.
+    public private(set) var homeId: UUID?
 
     /// When a connection attempt has failed and another attempt is scheduled, the wall-clock
     /// time that retry will fire; `nil` while connecting/connected or once tracking has given
@@ -214,6 +242,16 @@ public actor NetworkTracker {
 
     private var networkTimeout = NetworkTracker.networkTimeout
 
+    private var currentState: NetworkState {
+        NetworkState(
+            activeConnection: activeConnection,
+            homeId: homeId,
+            status: status,
+            nextRetryDate: nextRetryDate,
+            isNetworkAvailable: isNetworkAvailable
+        )
+    }
+
     // MARK: - Injectable initializer for testing
 
     public init(monitor: (any NWPathMonitoring)? = nil,
@@ -226,12 +264,21 @@ public actor NetworkTracker {
         networkTimeout = timeout
     }
 
-    /// Creates a task to start the tracking and returns immediately
-    public func startTracking(connectionConfigurations: [ConnectionConfiguration]) async {
+    /// Tracks the connections of a home: the demo connection in demo mode, otherwise its local and remote
+    /// connection (without the remote one if that is disabled). Use this whenever a `HomePreferences` is at hand,
+    /// instead of its `localConnectionConfig` and `remoteConnectionConfig`, which a home in demo mode does not have set.
+    public func startTracking(for home: HomePreferences) async {
+        await startTracking(connectionConfigurations: home.trackedConnections, homeId: home.id)
+    }
+
+    /// Creates a task to start the tracking and returns immediately.
+    /// Not public, so that the connections of a home are only picked by `startTracking(for:)`, the way the app does.
+    func startTracking(connectionConfigurations: [ConnectionConfiguration], homeId: UUID? = nil) async {
         Logger.networkTracker.info("NetworkTracker: Start Network Tracking for \(connectionConfigurations.sorted(by: \.url).map { "\($0)" }, privacy: .private)")
 
         let status = status // to prevent linter removing "self" in string interpolation
-        guard status == .stopped || Set(connectionConfigurations) != Set(self.connectionConfigurations) else {
+        // Another home with the same connections still restarts: its connection carries its own id.
+        guard status == .stopped || Set(connectionConfigurations) != Set(self.connectionConfigurations) || homeId != self.homeId else {
             // Callers start tracking whenever they need it; a repeat for the same connections is routine.
             Logger.networkTracker.debug("NetworkTracker: tracking already running for these connections, status: \(status.rawValue, privacy: .public)")
             return
@@ -240,11 +287,15 @@ public actor NetworkTracker {
         retryTask?.cancel()
         retryTask = nil
 
-        updateStatus(.started)
-
         await failureTracker.setConnections(connectionConfigurations)
         self.connectionConfigurations = connectionConfigurations
-        setActiveConnection(nil)
+        // One state with the new home and no connection, before any attempt: no consumer sees
+        // the new home with the previous home's connection.
+        self.homeId = homeId
+        activeConnection = nil
+        self.status = .started
+        Logger.networkTracker.info("NetworkTracker: status updated: \(NetworkStatus.started.rawValue)")
+        yieldCurrentState()
 
         Task(priority: .userInitiated) { [self] in
             for configuration in connectionConfigurations {
@@ -275,6 +326,16 @@ public actor NetworkTracker {
 
     /// This function will pause execution until either an active connection was found or the timeout has been reached
     public func waitForActiveConnection() async -> ConnectionInfo? {
+        await waitForActiveConnection { _ in true }
+    }
+
+    /// The active connection once it was made for `home`, or nil on timeout or cancellation.
+    /// While the tracker still tracks another home, as during a home switch, it waits.
+    public func waitForActiveConnection(for home: UUID) async -> ConnectionInfo? {
+        await waitForActiveConnection { $0.isFor(home: home) }
+    }
+
+    private func waitForActiveConnection(where accepts: @escaping @Sendable (ConnectionInfo) -> Bool) async -> ConnectionInfo? {
         guard status != .stopped else {
             Logger.networkTracker.info("NetworkTracker: No connection from stopped network tracker possible")
             return nil
@@ -286,10 +347,13 @@ public actor NetworkTracker {
         return try? await withThrowingTimeout(seconds: networkTimeout) { [self] in
             Logger.networkTracker.info("NetworkTracker: Start waiting for active connection connection with timeout")
             for await state in stateStream() {
-                if let connection = state.activeConnection {
-                    Logger.networkTracker.info("NetworkTracker: active connection received")
-                    return connection
+                guard let connection = state.activeConnection else { continue }
+                guard accepts(connection) else {
+                    Logger.networkTracker.info("NetworkTracker: active connection is for another home, waiting")
+                    continue
                 }
+                Logger.networkTracker.info("NetworkTracker: active connection received")
+                return connection
             }
             return nil
         }
@@ -302,7 +366,7 @@ public actor NetworkTracker {
         if status != .connected {
             await stopTracking()
         }
-        await startTracking(connectionConfigurations: connectionConfigurations)
+        await startTracking(connectionConfigurations: connectionConfigurations, homeId: homeId)
     }
 
     /// This gets called periodically when we have an active connection to make sure it's still the best choice
@@ -355,7 +419,15 @@ public actor NetworkTracker {
     }
 
     private func makeBestConnectionActive() async {
-        if let bestConnection = await findBestConnection() {
+        let homeId = homeId
+        let bestConnection = await findBestConnection()
+        // Tracking moved to another home during the search, which started its own: this result,
+        // found or not, is the previous home's.
+        guard homeId == self.homeId else {
+            Logger.networkTracker.info("NetworkTracker: home changed during the connection search, dropping its result")
+            return
+        }
+        if let bestConnection {
             Logger.networkTracker.info("NetworkTracker: Best connection \(bestConnection.configuration.publicLogDescription, privacy: .public)")
             nextRetryDate = nil
             setActiveConnection(bestConnection)
@@ -497,6 +569,9 @@ public actor NetworkTracker {
     /// tests connectivity for a given connection, but at most until timeout
     private func testConnection(configuration: ConnectionConfiguration) async -> ConnectionInfo? {
         guard URL(string: configuration.url) != nil else { return nil }
+        // The home the probe is for, taken before any await: a home switch during the probe must
+        // not stamp the previous home's server with the new home's id.
+        let homeId = homeId
 
         let shouldTry = await failureTracker.shouldAttempt(configuration)
         let reevaluating = activeConnection != nil
@@ -511,7 +586,7 @@ public actor NetworkTracker {
             let connection = try await connectionPool.getOrCreateService(for: configuration)
             let version = try await connection.getRootVersion()
             let proxyURL = await fetchProxyURL(for: configuration)
-            let connectionInfo = ConnectionInfo(configuration: configuration, version: version, proxyURL: proxyURL)
+            let connectionInfo = ConnectionInfo(configuration: configuration, version: version, proxyURL: proxyURL, homeId: homeId)
 
             await failureTracker.reset(configuration) // Reset on success
             Logger.networkTracker.info("NetworkTracker: testConnection successful for \(configuration.publicLogDescription, privacy: .public), version: \(version, privacy: .public)")
@@ -609,6 +684,12 @@ public actor NetworkTracker {
             return
         }
 
+        // A probe started before a home switch finishes with the previous home's connection.
+        if let connection, connection.homeId != homeId {
+            Logger.networkTracker.info("NetworkTracker: dropping a connection made for another home")
+            return
+        }
+
         if activeConnection != connection {
             activeConnection = connection
             yieldCurrentState()
@@ -623,7 +704,7 @@ public actor NetworkTracker {
     }
 
     private func yieldCurrentState() {
-        let state = NetworkState(activeConnection: activeConnection, status: status, nextRetryDate: nextRetryDate, isNetworkAvailable: isNetworkAvailable)
+        let state = currentState
         Logger.networkTracker.debug("NetworkTracker: yielding state \(state)")
         for cont in stateContinuations.values {
             cont.yield(state)
@@ -649,8 +730,18 @@ public extension NetworkTracker {
         }
     }
 
-    private func service() async throws -> any OpenAPIServiceProtocol {
-        guard let connection = await waitForActiveConnection()?.configuration else {
+    /// - Parameter home: The home the request is for. While another home is tracked it throws
+    ///   `otherHome`, which isn't retried: that home's server doesn't know the request's items.
+    private func service(for home: UUID? = nil) async throws -> any OpenAPIServiceProtocol {
+        let connection: ConnectionConfiguration?
+        if let home {
+            guard homeId == home else { throw NetworkTrackerError.otherHome }
+            connection = await waitForActiveConnection(for: home)?.configuration
+            guard homeId == home else { throw NetworkTrackerError.otherHome }
+        } else {
+            connection = await waitForActiveConnection()?.configuration
+        }
+        guard let connection else {
             throw NetworkTrackerError.noActiveConnection
         }
         guard let service = try? await connectionPool.getOrCreateService(for: connection) else {
@@ -659,8 +750,8 @@ public extension NetworkTracker {
         return service
     }
 
-    func send(to item: OpenHABItem, command: String, sourcePrefix: String? = nil, deviceId: String? = nil) async throws {
-        try await send(to: item.name, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
+    func send(to item: OpenHABItem, command: String, sourcePrefix: String? = nil, deviceId: String? = nil, home: UUID? = nil) async throws {
+        try await send(to: item.name, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId, home: home)
     }
 
     /// Retries once after revalidating the connection on two transient failure kinds:
@@ -679,9 +770,11 @@ public extension NetworkTracker {
         }
     }
 
-    func send(to item: String, command: String, sourcePrefix: String? = nil, deviceId: String? = nil) async throws {
+    /// - Parameter home: The home the item is of. Sent only on a connection made for that home;
+    ///   nil sends on any connection.
+    func send(to item: String, command: String, sourcePrefix: String? = nil, deviceId: String? = nil, home: UUID? = nil) async throws {
         try await withClientErrorRetry {
-            try await service().sendItemCommand(itemname: item, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
+            try await service(for: home).sendItemCommand(itemname: item, command: command, sourcePrefix: sourcePrefix, deviceId: deviceId)
         }
     }
 
@@ -727,7 +820,7 @@ public extension NetworkTracker {
         let id = UUID()
         let (stream, continuation) = AsyncStream.makeStream(of: NetworkState.self)
         stateContinuations[id] = continuation
-        continuation.yield(NetworkState(activeConnection: activeConnection, status: status, nextRetryDate: nextRetryDate, isNetworkAvailable: isNetworkAvailable))
+        continuation.yield(currentState)
         continuation.onTermination = { [weak self] _ in
             Task { [weak self] in await self?.removeStateContinuation(id: id) }
         }

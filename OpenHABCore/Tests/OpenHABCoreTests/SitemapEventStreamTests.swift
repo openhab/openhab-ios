@@ -11,6 +11,7 @@
 
 import Foundation
 @testable import OpenHABCore
+import os
 import Testing
 
 private actor Messages {
@@ -20,6 +21,19 @@ private actor Messages {
         if case .disconnected = message {
             disconnections += 1
         }
+    }
+}
+
+/// The servers the stream made a service for, in order.
+private final class Servers: Sendable {
+    private let lock = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    var urls: [String] {
+        lock.withLock { $0 }
+    }
+
+    func append(_ url: String) {
+        lock.withLock { $0.append(url) }
     }
 }
 
@@ -132,8 +146,54 @@ struct SitemapEventStreamTests {
         #expect(await messages.disconnections == 0)
     }
 
-    private func connection(_ url: String) -> ConnectionInfo {
-        ConnectionInfo(configuration: ConnectionConfiguration(url: url, username: "", password: "", priority: 0), version: 3)
+    @Test("A connection made for another home doesn't ask its server for this home's sitemap")
+    func staysClosedOnOtherHomesConnection() async throws {
+        let service = WaitingEventsService()
+        let servers = Servers()
+        let stream = SitemapEventStream { config in
+            servers.append(config.url)
+            return service
+        }
+        let home = UUID()
+        await stream.updateConnection(connection("http://local", home: home))
+        let consumer = Task {
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", homeId: home) {}
+        }
+        defer { consumer.cancel() }
+        try await waitUntil { await service.requests == 1 }
+
+        // Two homes can share a server: the home, not the URL, decides.
+        await stream.updateConnection(connection("http://local", home: UUID()))
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(await !stream.isListening)
+        #expect(servers.urls == ["http://local"])
+    }
+
+    @Test("A connection to another server of the same home reconnects the stream")
+    func reconnectsOnSameHomesServer() async throws {
+        let service = WaitingEventsService()
+        let servers = Servers()
+        let stream = SitemapEventStream { config in
+            servers.append(config.url)
+            return service
+        }
+        let home = UUID()
+        await stream.updateConnection(connection("http://local", home: home))
+        let consumer = Task {
+            for await _ in await stream.stream(sitemap: "home", pageId: "home", homeId: home) {}
+        }
+        defer { consumer.cancel() }
+        try await waitUntil { await service.requests == 1 }
+
+        await stream.updateConnection(connection("http://remote", home: home))
+        try await waitUntil { await service.requests == 2 }
+
+        #expect(servers.urls == ["http://local", "http://remote"])
+    }
+
+    private func connection(_ url: String, home: UUID? = nil) -> ConnectionInfo {
+        ConnectionInfo(configuration: ConnectionConfiguration(url: url, username: "", password: "", priority: 0), version: 3, homeId: home)
     }
 
     private func waitUntil(_ condition: () async -> Bool) async throws {
