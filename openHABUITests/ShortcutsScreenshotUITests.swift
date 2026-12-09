@@ -9,6 +9,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import UIKit
 import XCTest
 
 /// Builds a "good night" shortcut in the Shortcuts app from openHAB actions and a message, and captures the editor.
@@ -35,6 +36,13 @@ final class ShortcutsScreenshotUITests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         continueAfterFailure = false
+
+        // The iPad and iPhone Duo simulators come without the Shortcuts app. Only the iPhone has it.
+        let deviceName = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        try XCTSkipIf(
+            UIDevice.current.userInterfaceIdiom == .pad || deviceName.contains("Duo"),
+            "The simulator \(deviceName) has no Shortcuts app"
+        )
 
         // The item pickers of the actions list the items of the stored homes, which the openHAB app creates when it starts
         let openHAB = XCUIApplication()

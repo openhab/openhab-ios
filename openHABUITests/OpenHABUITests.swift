@@ -47,14 +47,11 @@ class OpenHABUITests: XCTestCase {
         openSitemap("home")
         let kitchen = app.buttons["Kitchen"]
         XCTAssertTrue(kitchen.waitForExistence(timeout: 30), "The Smart Home sitemap should list the Kitchen")
-        shoot("01_Sitemap")
-
         kitchen.tap()
         XCTAssertTrue(app.sliders.firstMatch.waitForExistence(timeout: 15), "The Kitchen page should show its controls")
-        shoot("02_Kitchen")
+        shoot("04_Kitchen")
 
         openMainUIPage("Home")
-        shoot("03_Overview")
 
         // The app menu with the Main UI pages, over the overview
         openMenu()
@@ -67,11 +64,11 @@ class OpenHABUITests: XCTestCase {
         let livingRoom = app.staticTexts["Living Room"].firstMatch
         XCTAssertTrue(livingRoom.waitForExistence(timeout: 15), "The Locations page should list the Living Room")
         settle(2)
-        shoot("04_Locations")
+        shoot("02_Locations")
 
         livingRoom.tap()
         settle(3)
-        shoot("05_LivingRoom")
+        shoot("03_LivingRoom")
         let closeButtons = app.links.matching(NSPredicate(format: "label == 'multiply_circle_fill'"))
         closeButtons.element(boundBy: closeButtons.count - 1).tap()
         settle(1)
@@ -81,17 +78,27 @@ class OpenHABUITests: XCTestCase {
         shoot("06_Floorplan")
 
         openMainUIPage("Charts")
-        settle(5)
+        // The charts draw their curves after the page has loaded
+        settle(7)
         shoot("07_Charts")
 
-        openMainUIPage("EMS")
-        settle(5)
-        shoot("08_Energy")
+        // The energy page is only a shot on the phone layout
+        if !isTabletLayout {
+            openMainUIPage("EMS")
+            settle(5)
+            shoot("08_Energy")
+        }
 
         openMainUIPage("Positions")
         // The map tiles come from OpenStreetMap
         settle(10)
         shoot("10_Positions")
+    }
+
+    /// The iPad and the unfolded iPhone Duo have the wide layout of a tablet. The Duo still reports the idiom of an iPhone,
+    /// so the width of the window decides. The closed Duo and the other iPhones are narrower than this.
+    private var isTabletLayout: Bool {
+        app.windows.firstMatch.frame.width >= 600
     }
 
     // MARK: - Navigation
