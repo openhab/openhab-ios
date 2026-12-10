@@ -672,6 +672,9 @@ extension SitemapPageViewModel {
             run.diagnostics.beginUIPreparation()
             if let page {
                 await updateUI(with: page, origin: .initialPoll)
+                // The page may have stopped or restarted while its rows were built.
+                try Task.checkCancellation()
+                guard activePageHandlingID == runID else { return false }
             }
             run.diagnostics.log(
                 status: page == nil ? "empty" : "success",
@@ -715,6 +718,12 @@ extension SitemapPageViewModel {
 
     private func waitForConnectionForHandling() async -> ConnectionInfo? {
         if let activeConnection = networkTracker.activeConnection {
+            if activeConnectionInfo?.configuration != activeConnection.configuration {
+                // The connection changed while the page was off screen: the service and the
+                // server's properties are the previous connection's.
+                openAPIService = nil
+                serverProperties = nil
+            }
             activeConnectionInfo = activeConnection
             openHABRootUrl = activeConnection.configuration.url
             return activeConnection
@@ -1104,6 +1113,11 @@ extension SitemapPageViewModel {
 
         guard belongsToCurrentHome(activeConnection) else {
             waitForCurrentHomeConnection(reason: "connection-of-other-home")
+            return
+        }
+        guard !isOffScreen else {
+            // No request for a page nobody sees: its run takes the connection when it appears again.
+            logger.info("Page off screen, not switching it to the new connection yet")
             return
         }
 
