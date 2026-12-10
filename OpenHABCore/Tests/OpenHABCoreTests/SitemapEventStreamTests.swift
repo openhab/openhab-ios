@@ -125,6 +125,21 @@ struct SitemapEventStreamTests {
         #expect(await !stream.isListening)
     }
 
+    @Test("Stopping ends the stream its consumer reads")
+    func stopEndsConsumersStream() async {
+        let stream = SitemapEventStream { _ in throw URLError(.notConnectedToInternet) }
+        let events = await stream.stream(sitemap: "home", pageId: "home")
+        let consumer = Task {
+            for await _ in events {}
+            return true
+        }
+
+        await stream.stop()
+
+        #expect(await consumer.value)
+        #expect(await !stream.hasConsumers)
+    }
+
     @Test("A replaced listener doesn't report its cancelled request as a disconnection")
     func cancelledListenerStaysSilent() async throws {
         let service = WaitingEventsService()

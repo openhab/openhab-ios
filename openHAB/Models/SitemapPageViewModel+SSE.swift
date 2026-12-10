@@ -30,10 +30,11 @@ extension SitemapPageViewModel {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: networkTracker.activeConnection)
         let stream = await sitemapEventStream.stream(sitemap: sitemap, pageId: pageId, homeId: homeId)
 
+        // Holds the page only while it handles a message: a page whose view went away is freed,
+        // and its deinit cancels this task.
         sseStreamTask = Task { [weak self] in
-            guard let self else { return }
             for await msg in stream {
-                guard !Task.isCancelled else { break }
+                guard let self, !Task.isCancelled else { break }
                 handleSseOutput(msg)
             }
         }

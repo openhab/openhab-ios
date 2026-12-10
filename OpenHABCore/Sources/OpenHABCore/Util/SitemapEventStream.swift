@@ -98,11 +98,14 @@ public actor SitemapEventStream {
         return stream
     }
 
+    /// Stops listening and ends every stream handed out, so their consumers' loops end too.
     public func stop() {
         isStopped = true
         currentTarget = nil
         listenTask?.cancel()
         listenTask = nil
+        continuations.values.forEach { $0.finish() }
+        continuations.removeAll()
     }
 
     public func startMonitoringNetworkIfNeeded(initialConnection: ConnectionInfo?) {
