@@ -238,7 +238,7 @@ platform :ios do
             scheme: 'openHABTestsSwift',
             xcargs: '-skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO',
             testplan: 'openHABTests',
-            devices: ['iPhone 17 (27.0)'],
+            devices: ['iPhone 18 Pro (27.2)'],
             clean: true,
             # xcbeautify (the auto-selected formatter) can't produce an HTML report — only
             # xcpretty can — so the default 'html,junit' output_types made scan warn and skip
