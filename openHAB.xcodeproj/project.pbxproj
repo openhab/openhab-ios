@@ -234,6 +234,7 @@
 				NotificationInteractionUITests.swift,
 				OpenHABUITests.swift,
 				ShortcutsScreenshotUITests.swift,
+				SitemapNavigationUITests.swift,
 				SnapshotHelper.swift,
 				ToastUITests.swift,
 				ToolbarMenuEntryUITests.swift,

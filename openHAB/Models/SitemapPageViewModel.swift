@@ -78,6 +78,10 @@ class SitemapPageViewModel: ObservableObject {
     var sliderOverrideResetTasks: [String: Task<Void, Never>] = [:]
     var lastForegroundRefreshAt: Date = .distantPast
     private var isPageVisibleForRefresh = false
+    /// Set when the page's view disappeared, cleared when it appears again. A page off screen
+    /// does not start loading on its own: started there, it kept loading in the background,
+    /// alongside the page shown, when its view went away without disappearing a second time.
+    private(set) var isOffScreen = false
     private var lastUIUpdateAt: Date = .distantPast
     private var coalescedLongPollUpdateCount = 0
     private var pendingLongPollPage: OpenHABPage?
@@ -321,6 +325,13 @@ extension SitemapPageViewModel {
 
     func markAppeared() {
         isPageVisibleForRefresh = true
+        isOffScreen = false
+    }
+
+    /// The page's view disappeared: it stops, and stays stopped until it appears again.
+    func markDisappeared() {
+        isOffScreen = true
+        stopPageHandling()
     }
 
     func stopPageHandling() {
@@ -452,6 +463,10 @@ extension SitemapPageViewModel {
                            reason: String = "manual",
                            preserveCurrentContent: Bool = false,
                            recreateService: Bool = false) {
+        guard !isOffScreen else {
+            logger.info("Not loading the page while it is off screen (reason: \(reason, privacy: .public))")
+            return
+        }
         guard networkTracker.activeConnection != nil || networkTracker.status != .stopped else {
             logger.info("Deferring page load until NetworkTracker starts (reason: \(reason, privacy: .public))")
             error = nil
@@ -502,67 +517,95 @@ extension SitemapPageViewModel {
 
         logger.info("🚀 Starting page load and long polling flow (reason: \(reason, privacy: .public), run: \(runID.uuidString, privacy: .public), key: \(requestedKey, privacy: .public))")
 
-        pageHandlingTask = Task {
-            await runPageHandling(
+        // The run holds the page only while it handles a result, not while it waits for the next
+        // one: a page whose view went away is freed, and its deinit cancels the run. A run that
+        // held it throughout kept a page nobody showed loading in the background.
+        pageHandlingTask = Task { [weak self] in
+            defer { self?.finishPageHandling(runID) }
+            guard let prepared = await self?.preparePageHandling(
                 runID: runID,
                 reason: reason,
                 recreateService: recreateService
-            )
+            ) else {
+                return
+            }
+            var run = prepared.run
+            do {
+                for try await event in prepared.events {
+                    guard let self, try await handlePageEvent(event, run: &run) else { return }
+                }
+            } catch {
+                self?.endPageHandling(run, error: error)
+            }
         }
     }
 
-    private func runPageHandling(runID: UUID,
-                                 reason: String,
-                                 recreateService: Bool) async {
-        let pipelineStartedAt = Date()
-        var diagnostics = SitemapInitialLoadMeasurement(
-            reason: reason,
-            isLinkedPage: isLinkedPage,
-            hasCurrentPage: currentPage != nil,
-            connectionWasReady: networkTracker.activeConnection != nil,
-            pipelineStartedAt: pipelineStartedAt
-        )
+    private func finishPageHandling(_ runID: UUID) {
+        guard activePageHandlingID == runID else { return }
+        pageHandlingTask = nil
+        activePageHandlingID = nil
+    }
 
-        defer {
-            if activePageHandlingID == runID {
-                pageHandlingTask = nil
-                activePageHandlingID = nil
-            }
-        }
+    private func endPageHandling(_ run: SitemapPageHandlingRun, error: any Error) {
+        var diagnostics = run.diagnostics
+        diagnostics.log(
+            status: error is CancellationError ? "cancelled" : "failed",
+            page: currentPage,
+            rowCount: rowInputs.count,
+            errorDescription: error.localizedDescription
+        )
+        handlePageHandlingError(error)
+    }
+
+    /// Everything a run does before it follows the page: the sitemap, the connection and the
+    /// service. Nil when the run ends there.
+    private func preparePageHandling(runID: UUID,
+                                     reason: String,
+                                     recreateService: Bool) async -> (events: AsyncThrowingStream<SitemapPageEvent, any Error>, run: SitemapPageHandlingRun)? {
+        var run = SitemapPageHandlingRun(
+            id: runID,
+            diagnostics: SitemapInitialLoadMeasurement(
+                reason: reason,
+                isLinkedPage: isLinkedPage,
+                hasCurrentPage: currentPage != nil,
+                connectionWasReady: networkTracker.activeConnection != nil,
+                pipelineStartedAt: Date()
+            )
+        )
 
         do {
             guard await ensureSitemapAvailableForHandling() else {
-                diagnostics.log(
+                run.diagnostics.log(
                     status: "failed",
                     page: currentPage,
                     rowCount: rowInputs.count,
                     errorDescription: "No sitemap available"
                 )
-                return
+                return nil
             }
 
-            diagnostics.beginConnectionSelection()
+            run.diagnostics.beginConnectionSelection()
             guard let activeConnection = await waitForConnectionForHandling() else {
-                diagnostics.log(
+                run.diagnostics.log(
                     status: "failed",
                     page: currentPage,
                     rowCount: rowInputs.count,
                     errorDescription: "No active connection"
                 )
-                return
+                return nil
             }
             guard belongsToCurrentHome(activeConnection) else {
-                diagnostics.log(
+                run.diagnostics.log(
                     status: "failed",
                     page: currentPage,
                     rowCount: rowInputs.count,
                     errorDescription: "Active connection belongs to another home"
                 )
                 waitForCurrentHomeConnection(reason: reason)
-                return
+                return nil
             }
 
-            diagnostics.beginServiceSetup(connection: activeConnection.configuration)
+            run.diagnostics.beginServiceSetup(connection: activeConnection.configuration)
             try setupServiceIfNeeded(activeConnection: activeConnection, forceRecreate: recreateService)
             if serverProperties == nil {
                 serverProperties = try? await openAPIService?.getRoot()
@@ -572,90 +615,92 @@ extension SitemapPageViewModel {
             try Task.checkCancellation()
 
             if defaultSitemapLabel.isEmpty {
-                diagnostics.beginLabelFetch()
+                run.diagnostics.beginLabelFetch()
                 await fetchSitemapLabel()
                 try Task.checkCancellation()
             }
 
             guard let service = openAPIService else {
-                diagnostics.log(
+                run.diagnostics.log(
                     status: "failed",
                     page: currentPage,
                     rowCount: rowInputs.count,
                     errorDescription: "Sitemap service unavailable"
                 )
-                return
+                return nil
             }
 
-            var lastResponseAt: Date?
-            diagnostics.beginInitialRequest()
-
-            for try await event in SitemapPageLoader.stream(
+            run.diagnostics.beginInitialRequest()
+            let events = SitemapPageLoader.stream(
                 sitemapName: defaultSitemap,
                 pageId: pageId,
                 service: service,
-                shouldRetry: shouldRetryLongPolling,
-                onLongPollError: { _, requestMs, willRetry in
-                    Task { @MainActor in
-                        SitemapDiagnostics.logLongPoll(
-                            requestMs: requestMs,
-                            returnedPage: false,
-                            status: willRetry ? "retry" : "failed",
-                            responseGapMs: nil
-                        )
-                    }
-                }
-            ) {
-                try Task.checkCancellation()
-                guard activePageHandlingID == runID else {
-                    logger.info("Ignoring stale page result for run \(runID.uuidString, privacy: .public)")
-                    return
-                }
-
-                let responseAt = Date()
-
-                switch event {
-                case let .initialFetch(page):
-                    isLoading = false
-                    isUpdating = false
-                    diagnostics.beginUIPreparation()
-                    if let page {
-                        await updateUI(with: page, origin: .initialPoll)
-                    }
-                    diagnostics.log(
-                        status: page == nil ? "empty" : "success",
-                        page: page,
-                        rowCount: rowInputs.count
-                    )
-                    if shouldUseSSE() {
-                        logger.info("Using SSE for sitemap updates")
-                        let ssePageId = currentPage?.pageId.isEmpty == false ? currentPage!.pageId : defaultSitemap
-                        await startSSE(sitemap: defaultSitemap, pageId: ssePageId)
-                        return // SSE takes over; stream task cancelled via onTermination
-                    }
-                    logger.info("Using long polling for sitemap updates")
-                case let .longPoll(page, requestMs):
-                    let responseGapMs = lastResponseAt.map { Int((responseAt.timeIntervalSince($0) * 1000).rounded()) }
+                shouldRetry: shouldRetryLongPolling
+            ) { _, requestMs, willRetry in
+                Task { @MainActor in
                     SitemapDiagnostics.logLongPoll(
                         requestMs: requestMs,
-                        returnedPage: true,
-                        status: "success",
-                        responseGapMs: responseGapMs
+                        returnedPage: false,
+                        status: willRetry ? "retry" : "failed",
+                        responseGapMs: nil
                     )
-                    scheduleLongPollUIUpdate(page: page, runID: runID)
                 }
-
-                lastResponseAt = responseAt
             }
+            return (events, run)
         } catch {
-            diagnostics.log(
-                status: error is CancellationError ? "cancelled" : "failed",
-                page: currentPage,
-                rowCount: rowInputs.count,
-                errorDescription: error.localizedDescription
-            )
-            handlePageHandlingError(error)
+            endPageHandling(run, error: error)
+            return nil
         }
+    }
+
+    /// Shows one result of the page. False when the run ends with it: the run is stale, or SSE
+    /// takes over.
+    private func handlePageEvent(_ event: SitemapPageEvent, run: inout SitemapPageHandlingRun) async throws -> Bool {
+        try Task.checkCancellation()
+        let runID = run.id
+        guard activePageHandlingID == runID else {
+            logger.info("Ignoring stale page result for run \(runID.uuidString, privacy: .public)")
+            return false
+        }
+
+        let responseAt = Date()
+
+        switch event {
+        case let .initialFetch(page):
+            isLoading = false
+            isUpdating = false
+            run.diagnostics.beginUIPreparation()
+            if let page {
+                await updateUI(with: page, origin: .initialPoll)
+                // The page may have stopped or restarted while its rows were built.
+                try Task.checkCancellation()
+                guard activePageHandlingID == runID else { return false }
+            }
+            run.diagnostics.log(
+                status: page == nil ? "empty" : "success",
+                page: page,
+                rowCount: rowInputs.count
+            )
+            if shouldUseSSE() {
+                logger.info("Using SSE for sitemap updates")
+                let ssePageId = currentPage?.pageId.isEmpty == false ? currentPage!.pageId : defaultSitemap
+                await startSSE(sitemap: defaultSitemap, pageId: ssePageId)
+                return false // SSE takes over; stream task cancelled via onTermination
+            }
+            logger.info("Using long polling for sitemap updates")
+        case let .longPoll(page, requestMs):
+            let responseGapMs = run.lastResponseAt.map { Int((responseAt.timeIntervalSince($0) * 1000).rounded()) }
+            SitemapDiagnostics.logLongPoll(
+                requestMs: requestMs,
+                returnedPage: true,
+                status: "success",
+                responseGapMs: responseGapMs
+            )
+            scheduleLongPollUIUpdate(page: page, runID: runID)
+        }
+
+        run.lastResponseAt = responseAt
+        return true
     }
 
     private func ensureSitemapAvailableForHandling() async -> Bool {
@@ -673,6 +718,12 @@ extension SitemapPageViewModel {
 
     private func waitForConnectionForHandling() async -> ConnectionInfo? {
         if let activeConnection = networkTracker.activeConnection {
+            if activeConnectionInfo?.configuration != activeConnection.configuration {
+                // The connection changed while the page was off screen: the service and the
+                // server's properties are the previous connection's.
+                openAPIService = nil
+                serverProperties = nil
+            }
             activeConnectionInfo = activeConnection
             openHABRootUrl = activeConnection.configuration.url
             return activeConnection
@@ -957,28 +1008,6 @@ extension SitemapPageViewModel {
         applySnapshotRowInputBuildResult(result, widgets: relevantWidgets)
     }
 
-    private nonisolated func shouldRetryLongPolling(after error: any Error) -> Bool {
-        if let urlError = OpenAPIErrorInspector.underlyingURLError(from: error) {
-            switch urlError.code {
-            case .timedOut, .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .cannotFindHost:
-                return true
-            default:
-                break
-            }
-        }
-
-        if let openAPIError = error as? OpenAPIServiceError {
-            switch openAPIError {
-            case let .undocumented(statusCode, _):
-                return statusCode == 408 || statusCode == 499 || statusCode == 502 || statusCode == 503 || statusCode == 504
-            case .badRequest, .notFound, .noRootURL, .unAuthorized:
-                break
-            }
-        }
-
-        return false
-    }
-
     private func injectSendCommand(for widgets: [OpenHABWidget]) {
         for widget in widgets {
             widget.sendCommand = { [weak self] item, command in
@@ -1086,6 +1115,11 @@ extension SitemapPageViewModel {
             waitForCurrentHomeConnection(reason: "connection-of-other-home")
             return
         }
+        guard !isOffScreen else {
+            // No request for a page nobody sees: its run takes the connection when it appears again.
+            logger.info("Page off screen, not switching it to the new connection yet")
+            return
+        }
 
         // Skip if already connected to this URL — avoids restarting long-polling
         // when the NetworkTracker re-evaluates to the same connection
@@ -1164,4 +1198,28 @@ extension SitemapPageViewModel {
             serviceConfiguration: .longTerm
         )
     }
+}
+
+/// Whether long polling tries again after `error`. Outside the view model, so that the page
+/// stream doesn't hold the page.
+private func shouldRetryLongPolling(after error: any Error) -> Bool {
+    if let urlError = OpenAPIErrorInspector.underlyingURLError(from: error) {
+        switch urlError.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .cannotFindHost:
+            return true
+        default:
+            break
+        }
+    }
+
+    if let openAPIError = error as? OpenAPIServiceError {
+        switch openAPIError {
+        case let .undocumented(statusCode, _):
+            return statusCode == 408 || statusCode == 499 || statusCode == 502 || statusCode == 503 || statusCode == 504
+        case .badRequest, .notFound, .noRootURL, .unAuthorized:
+            break
+        }
+    }
+
+    return false
 }
