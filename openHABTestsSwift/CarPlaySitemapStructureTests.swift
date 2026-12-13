@@ -365,14 +365,27 @@ struct CarPlaySitemapStructureTests {
     }
 
     @Test
-    func choiceScreenChecksTheCurrentOptionWithoutAHeader() throws {
+    func choiceScreenChecksTheCurrentOption() throws {
         let light = widget(id: "w", label: "Front Yard", type: .switchWidget, item: numberItem(state: "OFF"))
         let section = try delegate.choiceSection(for: light, mappings: CarPlaySceneDelegate.onOffMappings, service: service())
         let rows = section.items.compactMap { $0 as? CPListItem }
 
-        #expect(section.header == nil)
+        #expect(section.header == String(localized: "carplay_off"))
+        #expect(section.headerImage != nil)
         #expect(rows.map { $0.accessoryImage != nil } == [false, true])
         #expect(try delegate.makeListItem(for: light, service: service()).detailText == String(localized: "carplay_off"))
+    }
+
+    @Test
+    func choiceHeaderShowsTheValueWhenNoOptionMatches() throws {
+        let door = widget(id: "w", label: "Garage [0 %]", type: .switchWidget, item: numberItem(state: "0"))
+        let section = try delegate.choiceSection(
+            for: door, mappings: CarPlaySceneDelegate.rollershutterMappings, service: service()
+        )
+
+        #expect(section.header == "0 %")
+        let rows = section.items.compactMap { $0 as? CPListItem }
+        #expect(rows.allSatisfy { $0.accessoryImage == nil })
     }
 
     @Test

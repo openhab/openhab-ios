@@ -497,6 +497,7 @@ extension CarPlaySceneDelegate {
             sections: [choiceSection(for: widget, mappings: mappings, service: service)]
         )
         detailTemplate = .choice(template, widget.widgetId, mappings)
+        choiceHeaderImageKey = rowImageKey(for: widget)
         interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
 
@@ -521,8 +522,33 @@ extension CarPlaySceneDelegate {
             }
             return item
         }
-        // No header: the checkmark shows the state.
-        return CPListSection(items: items)
+        return choiceSection(items: items, for: widget, mappings: mappings)
+    }
+
+    /// The header shows the item's icon and value, since the title can't change once shown.
+    @MainActor
+    func choiceSection(items: [CPListItem], for widget: OpenHABWidget, mappings: [OpenHABWidgetMapping]) -> CPListSection {
+        CPListSection(
+            items: items,
+            header: choiceHeaderText(for: widget, mappings: mappings),
+            headerSubtitle: nil,
+            headerImage: iconImage(for: widget, size: choiceHeaderIconPointSize),
+            headerButton: nil,
+            sectionIndexTitle: nil
+        )
+    }
+
+    @MainActor
+    func choiceHeaderText(for widget: OpenHABWidget, mappings: [OpenHABWidgetMapping]) -> String {
+        let ds = widget.displayState
+        if let value = ds.labelValue?.trimmingCharacters(in: .whitespaces), !value.isEmpty {
+            return value
+        }
+        return Self.selectedIndex(of: mappings, for: widget).map { mappings[$0].label } ?? ds.effectiveState
+    }
+
+    var choiceHeaderIconPointSize: CGFloat {
+        min(CPMaximumListSectionImageSize.width, CPMaximumListSectionImageSize.height)
     }
 
     /// An information template, because its title can be updated in place.
@@ -608,6 +634,12 @@ extension CarPlaySceneDelegate {
             guard let widget = widget(withId: widgetId) else { return }
             let selected = Self.selectedIndex(of: mappings, for: widget)
             let rows = template.sections.flatMap { $0.items.compactMap { $0 as? CPListItem } }
+            let header = choiceHeaderText(for: widget, mappings: mappings)
+            let imageKey = rowImageKey(for: widget)
+            if template.sections.first?.header != header || choiceHeaderImageKey != imageKey {
+                choiceHeaderImageKey = imageKey
+                template.updateSections([choiceSection(items: rows, for: widget, mappings: mappings)])
+            }
             for (index, row) in rows.enumerated() where index < mappings.count {
                 let wanted = index == selected
                     ? sfSymbolImage(.checkmark, pointSize: rowIconPointSize) : nil
