@@ -21,8 +21,8 @@ public actor WidgetItemRegistry {
     private let itemsKey = "widgetTrackedItems"
     private let timestampsKey = "widgetTrackedItemTimestamps"
 
-    private init() {
-        defaults = UserDefaults(suiteName: "group.org.openhab.app")
+    init(defaults: UserDefaults? = UserDefaults(suiteName: "group.org.openhab.app")) {
+        self.defaults = defaults
     }
 
     /// Register an item as being displayed in a widget
@@ -91,11 +91,10 @@ public actor WidgetItemRegistry {
         return result
     }
 
-    /// Get all registered item names (without home grouping)
-    /// - Returns: Array of all item names that have widgets
-    public func getAllItemNames() -> [String] {
-        let itemsByHome = getItemsByHome()
-        return Array(Set(itemsByHome.values.flatMap(\.self)))
+    /// The names of the items that widgets show for one home. Item names are a home's own: another
+    /// home's server does not know them.
+    public func itemNames(ofHome homeId: UUID) -> [String] {
+        Array(Set(getItemsByHome()[homeId] ?? []))
     }
 
     /// Clear all registered items (useful for testing or cleanup)
