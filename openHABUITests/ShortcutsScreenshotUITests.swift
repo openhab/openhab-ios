@@ -33,8 +33,9 @@ final class ShortcutsScreenshotUITests: XCTestCase {
 
     private var shortcuts: XCUIApplication!
 
-    override func setUp() async throws {
-        try await super.setUp()
+    /// Synchronous, because waiting for an element in an async setUp blocks the main actor and XCTest stops the runner as a stalled wait
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         continueAfterFailure = false
 
         // The iPad and iPhone Duo simulators come without the Shortcuts app. Only the iPhone has it.
