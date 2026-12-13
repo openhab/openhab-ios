@@ -130,6 +130,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var lastRenderFingerprint: String?
     var detailTemplate: CarPlayDetail?
     var pendingStep: PendingStep?
+    var choiceHeaderImageKey: String?
     var currentTabBarTemplate: CPTabBarTemplate?
     var groupTemplates: [String: CPListTemplate] = [:]
     var currentGroupIds: [String] = []
