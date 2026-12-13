@@ -144,6 +144,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var currentConnection: ConnectionInfo?
     /// Cached because Preferences is actor-isolated.
     var currentSitemapName = ""
+    var currentHomeId: UUID?
     var pendingIconURLs: Set<String> = []
     var iconCache: [String: UIImage] = [:]
     /// Never evicted.
@@ -209,6 +210,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         currentService = nil
         currentConnection = nil
         currentSitemapName = ""
+        currentHomeId = nil
         iconCache.removeAll()
         iconCacheOrder.removeAll()
         activeIconKeys.removeAll()
@@ -236,8 +238,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         pendingStep = nil
     }
 
+    /// - Parameter showingPlaceholder: On a home switch, so the old home's page and buttons don't linger.
     @MainActor
-    func switchSitemap() {
+    func switchSitemap(showingPlaceholder: Bool = false) {
         refreshTask?.cancel()
         refreshTask = nil
         rootStreamTask?.cancel()
@@ -248,6 +251,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         subscribedPageId = nil
         currentPage = nil
         currentSitemapName = ""
+        if showingPlaceholder {
+            currentService = nil
+            interfaceController?.setRootTemplate(
+                placeholderTemplate(message: String(localized: "Loading sitemap…")),
+                animated: false, completion: nil
+            )
+        }
         startStreaming()
     }
 
@@ -282,13 +292,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             // currentHomePreferencesStream is backed by currentHomePreferencesPublisher but
             // delivered via AsyncStream continuation — avoids the dispatch_assert_queue crash
             // that the Combine AsyncPublisher bridge (.values) caused here previously.
-            var lastSitemap = await Preferences.shared.currentHomePreferences.sitemapForCarPlay
+            let current = await Preferences.shared.currentHomePreferences
+            var lastHome = current.id
+            var lastSitemap = current.sitemapForCarPlay
             for await prefs in await Preferences.shared.currentHomePreferencesStream {
                 guard !Task.isCancelled else { break }
-                let newSitemap = prefs.sitemapForCarPlay
-                guard newSitemap != lastSitemap else { continue }
-                lastSitemap = newSitemap
-                await MainActor.run { self?.switchSitemap() }
+                // Two homes can name their CarPlay sitemaps alike: a home switch restarts too.
+                guard prefs.sitemapForCarPlay != lastSitemap || prefs.id != lastHome else { continue }
+                let homeChanged = prefs.id != lastHome
+                lastHome = prefs.id
+                lastSitemap = prefs.sitemapForCarPlay
+                await MainActor.run { self?.switchSitemap(showingPlaceholder: homeChanged) }
             }
         }
     }
@@ -296,17 +310,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     @MainActor
     func runStream() async -> StreamOutcome {
         let prefs = await Preferences.shared.currentHomePreferences
-        await NetworkTracker.shared.startTracking(connectionConfigurations: [
-            prefs.localConnectionConfig,
-            prefs.remoteConnectionConfig
-        ])
-        guard let connection = await NetworkTracker.shared.waitForActiveConnection() else {
+        await NetworkTracker.shared.startTracking(for: prefs)
+        // Right after a home switch the active connection can still be the previous home's.
+        guard let connection = await NetworkTracker.shared.waitForActiveConnection(for: prefs.id) else {
             Logger.carPlay.warning("CarPlay: no active connection")
             showUnreachableIfEmpty()
             return .failed
         }
-        let sitemapName = await Preferences.shared.currentHomePreferences.sitemapForCarPlay
+        let sitemapName = prefs.sitemapForCarPlay
         currentSitemapName = sitemapName
+        currentHomeId = prefs.id
         guard !sitemapName.isEmpty else {
             Logger.carPlay.info("CarPlay: no sitemap configured")
             interfaceController?.setRootTemplate(
@@ -378,7 +391,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connection)
         let homePageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
         let pageId = subscribedPageId ?? homePageId
-        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId)
+        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: currentHomeId)
         Logger.carPlay.info("CarPlay SSE starting for \(sitemapName)/\(pageId)")
 
         // Refresh on reconnect so structural changes missed during a disconnect are caught.
@@ -485,7 +498,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var failures = 0
 
         while !Task.isCancelled {
-            let stream = await rootEventStream.stream(sitemap: sitemapName, pageId: pageId)
+            let stream = await rootEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: currentHomeId)
             Logger.carPlay.info("CarPlay root SSE starting for \(sitemapName)/\(pageId)")
 
             for await msg in stream {
