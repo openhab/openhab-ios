@@ -1,1 +1,1 @@
-
+Eine noch schnellere und stabilere openHAB-App mit Unterstützung für App Intents, die eine stabilere Interaktion mit Kurzbefehlen ermöglicht.

@@ -1,3 +1,38 @@
-Updated support for the openHAB 3.3 Main UI
-Improved Main UI network resiliency
-Improved layout of settings
+This version brings support for iPhone Duo and CarPlay, new Home Screen widgets, an improved menu and seamless embedding of the Main UI, plus many improvements to notifications and the Apple Watch.
+
+New: iPhone Duo, CarPlay and widgets
+• openHAB supports iPhone Duo. Main UI, tiles and the menu adapt to the side system bar, and sitemaps are shown in two columns on the large display.
+• openHAB now supports CarPlay. You can use the most important functions of your sitemap right from your car. Choose which sitemap to show in the settings.
+• New Home Screen widgets show sensor values or control switches. Depending on the size, a widget holds one, two or up to four items.
+
+Improved menu
+• The menu has been redesigned and opens from the button at the top right. It brings homes, sitemaps, Main UI pages and tiles together in one place.
+• You can show, hide and reorder the menu sections.
+• Pull down to refresh the menu. New sitemaps or pages from the server appear right away.
+
+Main UI
+• Main UI dashboards, settings and the left side menu are now seamlessly embedded in the app.
+• The app remembers the last Main UI page you visited, including its history. When you switch between local and remote connections or restart the app, you continue where you left off.
+• You can sign in and open the administration area directly from the menu.
+
+Full-screen mode
+• The setting to hide the status bar and navigation bar is back, ideal for wall-mounted tablets. It is also available in the iOS Settings app.
+• Hold three fingers on the screen to show the bars briefly.
+• The bars always stay visible while VoiceOver or Switch Control is on.
+• With Guided Access (kiosk mode), the bars always stay hidden.
+
+Notifications
+• Push notification registration works reliably again.
+• Tapping a notification opens the linked Main UI page directly.
+• A page opened from a notification is no longer saved as the start page.
+• Text-to-speech and send commands that contain colons are now sent correctly.
+
+Apple Watch
+• The Apple Watch now picks up changes on the server live.
+• Watch and CarPlay offer a "None" option. Deleted or renamed sitemaps are reset automatically.
+
+Other improvements
+• The settings are clearer, and the sitemap options are now consistent.
+• The Logs screen stays responsive while it loads.
+• Translations have been completed and improved.
+• Further bug fixes in the menu, Main UI, sitemaps and notifications.

@@ -1,3 +1,38 @@
-Unterstützung für die openHAB 3.3 Main UI
-Verbesserte Netzwerkausfallsicherheit 
-Verbessertes Layout der Einstellungen
+Diese Version bringt Unterstützung für das iPhone Duo und CarPlay, neue Widgets für den Home-Bildschirm, ein verbessertes Menü und eine nahtlose Einbettung der Main UI sowie viele Verbesserungen bei Benachrichtigungen und der Apple Watch.
+
+Neu: iPhone Duo, CarPlay und Widgets
+• openHAB unterstützt das iPhone Duo. Main UI, Kacheln und Menü passen sich der seitlichen Systemleiste an, und Sitemaps werden auf dem großen Display zweispaltig dargestellt.
+• openHAB unterstützt jetzt CarPlay. Die wichtigsten Funktionen Ihrer Sitemap lassen sich direkt im Auto bedienen. Welche Sitemap angezeigt wird, legen Sie in den Einstellungen fest.
+• Neue Widgets für den Home-Bildschirm: Sie zeigen Sensorwerte an oder bedienen Schalter, je nach Größe für ein, zwei oder bis zu vier Items.
+
+Verbessertes Menü
+• Das Menü wurde überarbeitet und wird über die Schaltfläche oben rechts geöffnet. Dort finden sich Homes, Sitemaps, Main-UI-Seiten und Kacheln an einem Ort.
+• Die Bereiche im Menü lassen sich ein- und ausblenden und neu anordnen.
+• Das Menü lässt sich durch Herunterziehen neu laden. Neue Sitemaps oder Seiten vom Server erscheinen sofort.
+
+Main UI
+• Main UI Dashboards, Einstellungen und das linke Seitenmenü sind jetzt nahtlos in die App eingebettet.
+• Die App merkt sich die zuletzt besuchte Main-UI-Seite samt Verlauf. Beim Wechsel zwischen lokaler und Fernverbindung oder nach einem Neustart geht es dort weiter, wo man aufgehört hat.
+• Anmeldung und Zugriff auf den Administrationsbereich sind direkt über das Menü möglich.
+
+Vollbildmodus
+• Die Einstellung zum Ausblenden von Status- und Navigationsleiste ist zurück, ideal für Wand-Tablets. Sie ist auch in der iOS-Einstellungs-App verfügbar.
+• Mit drei Fingern lassen sich die Leisten kurz wieder einblenden.
+• Bei aktiviertem VoiceOver oder Schaltersteuerung bleiben die Leisten immer sichtbar.
+• Bei Geführtem Zugriff („Kindersicherung“) bleiben sie dauerhaft ausgeblendet.
+
+Benachrichtigungen
+• Die Registrierung für Push-Benachrichtigungen funktioniert wieder zuverlässig.
+• Das Antippen einer Benachrichtigung öffnet direkt die verlinkte Main-UI-Seite.
+• Eine über eine Benachrichtigung geöffnete Seite wird nicht mehr als Startseite gespeichert.
+• Text-zu-Sprache- und Sende-Befehle mit Doppelpunkten im Text werden korrekt übertragen.
+
+Apple Watch
+• Die Apple Watch übernimmt Änderungen auf dem Server jetzt live.
+• Für Watch und CarPlay gibt es die Auswahl „Keine“. Gelöschte oder umbenannte Sitemaps werden automatisch zurückgesetzt.
+
+Weitere Verbesserungen
+• Die Einstellungen sind übersichtlicher, und die Sitemap-Optionen sind vereinheitlicht.
+• Der Bildschirm mit den Protokollen bleibt beim Laden flüssig bedienbar.
+• Die Übersetzungen wurden vervollständigt und verbessert.
+• Weitere Fehlerbehebungen bei Menü, Main UI, Sitemaps und Benachrichtigungen.
