@@ -53,10 +53,26 @@ class OpenHABUITests: XCTestCase {
         } ?? XCUIScreen.main
     }
 
-    /// Synchronous, because the launch and the waits in an async setUp block the main actor and XCTest stops the runner as a stalled wait
+    /// Synchronous, because the launch and the waits in an async setUp block the main actor and XCTest stops the runner as a stalled wait.
+    /// XCTest calls it on the main thread, so it may assume the isolation of the main actor.
     override func setUpWithError() throws {
         try super.setUpWithError()
         continueAfterFailure = false
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated {
+            test.launchApp()
+        }
+    }
+
+    override func tearDownWithError() throws {
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated {
+            test.app = nil
+        }
+        try super.tearDownWithError()
+    }
+
+    private func launchApp() {
         app = XCUIApplication()
         app.launchEnvironment = ["UITest": "1"]
         setupSnapshot(app)
@@ -68,13 +84,9 @@ class OpenHABUITests: XCTestCase {
             while !isTabletLayout, Date() < deadline {
                 settle(1)
             }
-            XCTAssertTrue(isTabletLayout, "The iPhone Duo should be unfolded, see the lane duo_open_screenshots")
+            let unfolded = isTabletLayout
+            XCTAssertTrue(unfolded, "The iPhone Duo should be unfolded, see the lane duo_open_screenshots")
         }
-    }
-
-    override func tearDownWithError() throws {
-        app = nil
-        try super.tearDownWithError()
     }
 
     /// Takes every shot, or only those of the lane retake_screenshots. A step runs only if one of its shots is taken.
@@ -210,7 +222,7 @@ class OpenHABUITests: XCTestCase {
     private func periodText(nextTo arrow: XCUIElement) -> String? {
         guard let tree = try? app.snapshot() else { return nil }
         let row = arrow.frame.midY
-        var pending: [XCUIElementSnapshot] = [tree]
+        var pending: [any XCUIElementSnapshot] = [tree]
         while let element = pending.popLast() {
             if element.elementType == .staticText, abs(element.frame.midY - row) < 10,
                !["chevron_left", "chevron_right"].contains(element.label) {
