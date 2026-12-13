@@ -256,6 +256,7 @@ Each home can have its own CarPlay sitemap.
 - Show the state in the label, like `label="Office Lights [%d %%]"`.
 - Use any icon, including modern ones like `icon="iconify:mdi:garage"`.
 - Make icons light up with `iconcolor`, like `iconcolor=[Office_Light>0="orange"]`.
+- CarPlay does not support sliders, so dimmers and setpoints get - and + buttons instead. Step values for setpoint buttons can be customized with a `step` attribute, like `step=25`.
 
 An example with buttons across the top:
 
@@ -266,7 +267,7 @@ sitemap car label="CarPlay" {
     }
     Text label="Lights" icon="iconify:mdi:lightbulb-group" {
         Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
-        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=10
+        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
     }
     Text label="Climate" icon="iconify:mdi:thermostat" {
         Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
@@ -284,7 +285,7 @@ sitemap car_tabs label="CarPlay Tabs" {
     }
     Text label="Lights" {
         Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
-        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=10
+        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
     }
     Text label="Climate" {
         Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
@@ -301,7 +302,7 @@ A single simple list:
 sitemap car_list label="CarPlay List" {
     Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
     Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
-    Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=10
+    Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
     Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
 }
 ```
