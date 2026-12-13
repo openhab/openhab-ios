@@ -461,8 +461,7 @@ extension CarPlaySceneDelegate {
     func makeChoiceRow(for widget: OpenHABWidget,
                        mappings: [OpenHABWidgetMapping],
                        service: OpenAPIService) -> CPListItem {
-        let selected = Self.selectedIndex(of: mappings, for: widget).map { mappings[$0].label }
-        return makeDetailRow(for: widget, detail: selected) { [weak self] in
+        makeDetailRow(for: widget, detail: choiceStateText(for: widget, mappings: mappings)) { [weak self] in
             self?.pushChoiceDetail(for: widget, mappings: mappings, service: service)
         }
     }
@@ -530,7 +529,7 @@ extension CarPlaySceneDelegate {
     func choiceSection(items: [CPListItem], for widget: OpenHABWidget, mappings: [OpenHABWidgetMapping]) -> CPListSection {
         CPListSection(
             items: items,
-            header: choiceHeaderText(for: widget, mappings: mappings),
+            header: choiceStateText(for: widget, mappings: mappings),
             headerSubtitle: nil,
             headerImage: iconImage(for: widget, size: choiceHeaderIconPointSize),
             headerButton: nil,
@@ -538,8 +537,9 @@ extension CarPlaySceneDelegate {
         )
     }
 
+    /// Shared by the row and the choice screen, so both say the same thing.
     @MainActor
-    func choiceHeaderText(for widget: OpenHABWidget, mappings: [OpenHABWidgetMapping]) -> String {
+    func choiceStateText(for widget: OpenHABWidget, mappings: [OpenHABWidgetMapping]) -> String {
         let ds = widget.displayState
         if let value = ds.labelValue?.trimmingCharacters(in: .whitespaces), !value.isEmpty {
             return value
@@ -634,7 +634,7 @@ extension CarPlaySceneDelegate {
             guard let widget = widget(withId: widgetId) else { return }
             let selected = Self.selectedIndex(of: mappings, for: widget)
             let rows = template.sections.flatMap { $0.items.compactMap { $0 as? CPListItem } }
-            let header = choiceHeaderText(for: widget, mappings: mappings)
+            let header = choiceStateText(for: widget, mappings: mappings)
             let imageKey = rowImageKey(for: widget)
             if template.sections.first?.header != header || choiceHeaderImageKey != imageKey {
                 choiceHeaderImageKey = imageKey
@@ -681,11 +681,7 @@ extension CarPlaySceneDelegate {
 
         let command = NumberState(value: newValue, unit: widget.unit).commandString
         Task {
-            do {
-                try await service.sendItemCommand(itemname: name, command: command)
-            } catch {
-                Logger.carPlay.error("CarPlay step \(name) = \(command) failed: \(error)")
-            }
+            await Self.sendCommand(command, to: name, service: service)
         }
     }
 
@@ -714,14 +710,22 @@ extension CarPlaySceneDelegate {
         Task {
             let pressed = !mapping.command.isEmpty
             if pressed {
-                try? await service.sendItemCommand(itemname: name, command: mapping.command)
+                await Self.sendCommand(mapping.command, to: name, service: service)
             }
             if let release = mapping.releaseCommand, !release.isEmpty {
                 if pressed {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
-                try? await service.sendItemCommand(itemname: name, command: release)
+                await Self.sendCommand(release, to: name, service: service)
             }
+        }
+    }
+
+    static func sendCommand(_ command: String, to item: String, service: OpenAPIService) async {
+        do {
+            try await service.sendItemCommand(itemname: item, command: command)
+        } catch {
+            Logger.carPlay.error("CarPlay command \(item) = \(command) failed: \(error)")
         }
     }
 }

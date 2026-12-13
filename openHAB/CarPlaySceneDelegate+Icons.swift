@@ -62,7 +62,7 @@ extension CarPlaySceneDelegate {
         let name = widget.icon
         if let url = iconURL(name: name, widget: widget),
            let cached = iconCache[url.absoluteString] {
-            return squared(cached, to: pointSize)
+            return drawn(url.absoluteString, size: pointSize) { cached }
         }
         return sfSymbol(named: name, isOn: widget.displayState.isOn, pointSize: pointSize)
     }
@@ -125,17 +125,34 @@ extension CarPlaySceneDelegate {
         // State-free URL, so state changes don't flicker the button back to a symbol.
         if let url = iconURL(name: widget.icon, widget: widget, includeState: false),
            let cached = iconCache[url.absoluteString] {
-            return squared(cached, to: size)
+            return drawn(url.absoluteString, size: size) { cached }
         }
         return sfSymbol(named: widget.icon, isOn: widget.displayState.isOn, pointSize: size)
     }
 
     @MainActor
     func sfSymbolImage(_ symbol: SFSymbol, pointSize: CGFloat) -> UIImage {
-        let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
-        let image = UIImage(systemSymbol: symbol).applyingSymbolConfiguration(config)
-            ?? UIImage(systemSymbol: symbol)
-        return squared(image.withRenderingMode(.alwaysTemplate), to: pointSize)
+        drawn("symbol:\(symbol.rawValue)", size: pointSize) {
+            let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
+            let image = UIImage(systemSymbol: symbol).applyingSymbolConfiguration(config)
+                ?? UIImage(systemSymbol: symbol)
+            return image.withRenderingMode(.alwaysTemplate)
+        }
+    }
+
+    /// Every update rebuilds every row, so reuse icons already drawn at this size.
+    @MainActor
+    func drawn(_ key: String, size pointSize: CGFloat, image: () -> UIImage) -> UIImage {
+        let cacheKey = "\(key)@\(pointSize)"
+        if let hit = drawnIcons[cacheKey] {
+            return hit
+        }
+        if drawnIcons.count >= Self.iconCacheLimit * 2 {
+            drawnIcons.removeAll()
+        }
+        let result = squared(image(), to: pointSize)
+        drawnIcons[cacheKey] = result
+        return result
     }
 
     @MainActor

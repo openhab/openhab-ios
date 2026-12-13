@@ -389,6 +389,33 @@ struct CarPlaySitemapStructureTests {
     }
 
     @Test
+    func rowAndChoiceScreenShowTheSameState() throws {
+        let alarm = widget(id: "w", label: "Alarm [Disarmed]", type: .switchWidget, item: numberItem(state: "DISARM"))
+        let mappings = [OpenHABWidgetMapping(command: "DISARM", label: "Disarm")]
+        let service = try service()
+
+        let row = delegate.makeChoiceRow(for: alarm, mappings: mappings, service: service)
+        let section = delegate.choiceSection(for: alarm, mappings: mappings, service: service)
+        #expect(row.detailText == "Disarmed")
+        #expect(section.header == "Disarmed")
+    }
+
+    @Test
+    func drawnIconsAreReused() {
+        var draws = 0
+        let draw = { () -> UIImage in
+            draws += 1
+            return UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
+        }
+        let first = delegate.drawn("icon", size: 8, image: draw)
+        let second = delegate.drawn("icon", size: 8, image: draw)
+        _ = delegate.drawn("icon", size: 16, image: draw)
+
+        #expect(first === second)
+        #expect(draws == 2)
+    }
+
+    @Test
     func templateIconsGetLightAndDarkVersions() throws {
         let dot = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in
             UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
