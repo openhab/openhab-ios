@@ -78,8 +78,11 @@ class OpenHABUITests: XCTestCase {
         setupSnapshot(app)
         app.launch()
 
-        // The lane duo_open_screenshots unfolds the iPhone Duo after snapshot has restarted it, which can be after the launch
-        if app.launchArguments.contains("-screenshotUnfolded") {
+        // The lane duo_open_screenshots unfolds the iPhone Duo after snapshot has restarted it, which can be after the launch.
+        // setupSnapshot reads the arguments of the last snapshot run from a cache file, also in Xcode, so the argument
+        // only counts on the iPhone Duo.
+        let deviceName = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        if app.launchArguments.contains("-screenshotUnfolded"), deviceName.contains("Duo") {
             let deadline = Date().addingTimeInterval(60)
             while !isTabletLayout, Date() < deadline {
                 settle(1)

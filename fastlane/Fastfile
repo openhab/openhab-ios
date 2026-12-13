@@ -37,6 +37,13 @@ def screenshot_launch_arguments_of_snapfile
     File.read(File.join(FastlaneCore::FastlaneFolder.path, 'Snapfile'))[/^launch_arguments\(\[(.*?)\]\)/m, 1].to_s.scan(/"([^"]+)"/).flatten
 end
 
+# snapshot writes the launch arguments of its last run to a cache file, and setupSnapshot of the UI tests reads them,
+# also when the tests run in Xcode. Writes those of the Snapfile back, so that -screenshotShots or -screenshotUnfolded
+# of one lane do not apply to later runs.
+def reset_snapshot_launch_arguments
+    File.write(File.join(Dir.home, 'Library/Caches/tools.fastlane/snapshot-launch_arguments.txt'), screenshot_launch_arguments_of_snapfile.first.to_s)
+end
+
 # The comma separated names of the shots option of a lane, such as "07_Charts,03_LivingRoom", or nil for all shots
 def screenshot_names_of_option(value)
     names = value.to_s.split(',').map(&:strip).reject(&:empty?)
@@ -211,28 +218,32 @@ platform :ios do
         cache_dir = File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots')
 
         FileUtils.rm_rf(raw_dir)
-        appearances.each do |appearance|
-            FileUtils.rm_rf(cache_dir)
-            capture_screenshots(
-                workspace: 'openHAB.xcworkspace',
-                scheme: 'openHABUITests',
-                devices: options[:devices],
-                launch_arguments: launch_arguments,
-                only_testing: only_testing,
-                dark_mode: appearance == 'dark',
-                # One build folder for both appearances and every language, so that only the first run builds the app.
-                # Without it snapshot builds in a new temporary folder on each call. It must be outside of the repository,
-                # because Xcode would read the Swift packages checked out in it as part of the workspace.
-                derived_data_path: File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots_derived'),
-                # After the tests xcodebuild waits 10 minutes for a sysdiagnose of the simulator that does not answer
-                xcargs: '-collect-test-diagnostics never',
-                output_directory: File.join(raw_dir, appearance),
-                clear_previous_screenshots: true
-            )
-        rescue FastlaneCore::Interface::FastlaneTestFailure => e
-            # A failed test on one device must not stop the other appearance or lose the shots that were taken.
-            # The summary below shows what was taken.
-            UI.important("Tests failed in the #{appearance} run, the shots that were taken are kept: #{e.message}")
+        begin
+            appearances.each do |appearance|
+                FileUtils.rm_rf(cache_dir)
+                capture_screenshots(
+                    workspace: 'openHAB.xcworkspace',
+                    scheme: 'openHABUITests',
+                    devices: options[:devices],
+                    launch_arguments: launch_arguments,
+                    only_testing: only_testing,
+                    dark_mode: appearance == 'dark',
+                    # One build folder for both appearances and every language, so that only the first run builds the app.
+                    # Without it snapshot builds in a new temporary folder on each call. It must be outside of the repository,
+                    # because Xcode would read the Swift packages checked out in it as part of the workspace.
+                    derived_data_path: File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots_derived'),
+                    # After the tests xcodebuild waits 10 minutes for a sysdiagnose of the simulator that does not answer
+                    xcargs: '-collect-test-diagnostics never',
+                    output_directory: File.join(raw_dir, appearance),
+                    clear_previous_screenshots: true
+                )
+            rescue FastlaneCore::Interface::FastlaneTestFailure => e
+                # A failed test on one device must not stop the other appearance or lose the shots that were taken.
+                # The summary below shows what was taken.
+                UI.important("Tests failed in the #{appearance} run, the shots that were taken are kept: #{e.message}")
+            end
+        ensure
+            reset_snapshot_launch_arguments unless test_arguments.empty?
         end
 
         # raw/<appearance>/<locale>/<device>-<number>_<name>.png
