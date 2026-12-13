@@ -40,7 +40,13 @@ class OpenHABWebViewModel: ObservableObject {
     /// True once the Main UI SPA has established its SSE connection.
     @Published private(set) var isSSEConnected = false
     /// The page's navbar, as sent over the bridge. Empty until the first `navbar.state`.
-    @Published private(set) var navbar = OHBridgeNavbarState.empty
+    @Published private(set) var navbar = OHBridgeNavbarState.empty {
+        didSet { voice.info = navbar.actions.lazy.compactMap(\.voice).first }
+    }
+
+    /// What Main UI's voice dialog is doing, for the voice button. Kept apart from `navbar`
+    /// because the level changes 15 times a second, and only the voice button should redraw.
+    let voice = MainUIVoice()
     /// Main UI's sidebar, as sent over the bridge. Nil until the first `menu.state`; kept across
     /// reloads of the same home so the menu doesn't empty while a page loads.
     @Published private(set) var menu: OHBridgeMenuState?
@@ -785,6 +791,8 @@ extension OpenHABWebViewModel {
                 authTracker.report(state, from: key)
             }
             publishAuthStatus()
+        case let .voiceLevel(level):
+            voice.level = min(max(level, 0), 1)
         }
     }
 

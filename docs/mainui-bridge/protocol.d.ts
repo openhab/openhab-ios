@@ -51,6 +51,8 @@ interface HostInfo {
    */
   initialProps?: PageProps[]
   layout?: LayoutInfo
+  /** The app plays and records audio without a touch in the page first. iOS sends true. */
+  autoplay?: boolean
 }
 
 type HostFeature =
@@ -110,6 +112,7 @@ type WebToHost =
   | Envelope<'menu.state', MenuState>
   | Envelope<'auth.state', AuthState>
   | Envelope<'auth.getCredentials', {}> // request → Reply<Credentials | null>
+  | Envelope<'voice.level', VoiceLevel>
   | Reply
 
 /**
@@ -193,6 +196,29 @@ interface NavbarAction {
   label: string
   icon?: Icon
   disabled?: boolean
+  /** Set on the voice button. */
+  voice?: VoiceInfo
+}
+
+type VoiceState = 'offline' | 'idle' | 'triggered' | 'listening' | 'thinking' | 'speaking'
+
+/**
+ * What Main UI's voice dialog is doing, for the app to draw the voice button. Sent again whenever
+ * it changes. `icon` still names the right icon for each state, for an app that draws only icons.
+ */
+interface VoiceInfo {
+  state: VoiceState
+  /** Waiting for the wake word. */
+  wakeWord: boolean
+}
+
+/**
+ * The microphone or speaker level while the voice dialog is listening or speaking, from 0 to 1.
+ * Sent about 15 times a second, only in those states and only when it changes. The app's voice
+ * button follows it, like Main UI's ring does.
+ */
+interface VoiceLevel {
+  level: number
 }
 
 /**
