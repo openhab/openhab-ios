@@ -47,6 +47,7 @@ Beta V1 releases are available on [TestFlight](https://testflight.apple.com/join
 * [Apple Watch](#apple-watch-configuration) companion app
 * [Shortcuts](#shortcuts)
 * [Multiple Home Support](#multiple-homes)
+* [CarPlay](#carplay)
 
 ## App Configuration
 
@@ -222,6 +223,88 @@ The app now supports multiple homes, allowing you to connect to multiple openHAB
 Any non global app specific settings will be applied to the current home.
 
 - To switch homes, select the home to control and then navigate back.
+
+## CarPlay
+
+<table>
+<tr>
+<td align="center"><img alt="CarPlay with buttons across the top" src="./doc/carplay-icon-tabs.png" width="266"><br>Buttons</td>
+<td align="center"><img alt="CarPlay with tabs" src="./doc/carplay-text-tabs.png" width="266"><br>Tabs</td>
+<td align="center"><img alt="CarPlay as one list" src="./doc/carplay-simple.png" width="266"><br>Simple list</td>
+</tr>
+</table>
+
+Control your home right from your car's screen. Open the garage, lock up, or dim the lights without picking up your phone.
+
+### Getting started
+
+1. Make a sitemap just for the car. Smaller sitemaps are recommended as the display can only render a small number of rows.
+2. Pick it in the app under Settings > Sitemap Settings > Sitemap for CarPlay. You can also long-press it in the side menu, and a steering wheel appears next to it.
+3. Connect to CarPlay and open openHAB.
+
+Each home can have its own CarPlay sitemap.
+
+### What you'll see
+
+- Switches, dimmers, setpoints, selections, rollershutters and text items show up. Other elements widgets will be ignored.
+- Tap a row to view/control it.
+- Put items inside a `Text` item to group them. Groups with icons show as buttons across the top (iOS 26 and later), otherwise as tabs. Omit groups to have the sitemaps render as one simple list.
+
+### Tips
+
+- Short labels fit best on a car screen.
+- Show the state in the label, like `label="Office Lights [%d %%]"`.
+- Use any icon, including modern ones like `icon="iconify:mdi:garage"`.
+- Make icons light up with `iconcolor`, like `iconcolor=[Office_Light>0="orange"]`.
+
+An example with buttons across the top:
+
+```
+sitemap car label="CarPlay" {
+    Text label="Garage" icon="iconify:mdi:garage-variant" {
+        Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
+    }
+    Text label="Lights" icon="iconify:mdi:lightbulb-group" {
+        Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
+        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=10
+    }
+    Text label="Climate" icon="iconify:mdi:thermostat" {
+        Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+        Setpoint item=Heat_Setpoint label="Heat [%.1f °F]" icon="iconify:mdi:fire" minValue=60 maxValue=80 step=0.5
+    }
+}
+```
+
+Tabs with just text:
+
+```
+sitemap car_tabs label="CarPlay Tabs" {
+    Text label="Garage" {
+        Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
+    }
+    Text label="Lights" {
+        Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
+        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=10
+    }
+    Text label="Climate" {
+        Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+        Setpoint item=Heat_Setpoint label="Heat [%.1f °F]" icon="iconify:mdi:fire" minValue=60 maxValue=80 step=0.5
+    }
+}
+```
+
+If a group is tied to an item, like `Text label="Lights" item=All_Lights`, openHAB may pick an icon for it. Add `icon="none"` to keep it a tab.
+
+A single simple list:
+
+```
+sitemap car_list label="CarPlay List" {
+    Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
+    Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
+    Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=10
+    Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+}
+```
 
 ## Main UI and Sitemap Usage
 

@@ -150,6 +150,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Never evicted.
     var activeIconKeys: Set<String> = []
     var iconCacheOrder: [String] = []
+    var drawnIcons: [String: UIImage] = [:]
 
     static func widgetLevelMapping(for widget: OpenHABWidget) -> OpenHABWidgetMapping? {
         let press = widget.releaseOnly == true ? nil : widget.command
@@ -213,6 +214,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         currentHomeId = nil
         iconCache.removeAll()
         iconCacheOrder.removeAll()
+        drawnIcons.removeAll()
         activeIconKeys.removeAll()
         sessionConfiguration = nil
         Logger.carPlay.info("CarPlay scene disconnected")
@@ -312,7 +314,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let prefs = await Preferences.shared.currentHomePreferences
         await NetworkTracker.shared.startTracking(for: prefs)
         // Right after a home switch the active connection can still be the previous home's.
-        guard let connection = await NetworkTracker.shared.waitForActiveConnection(for: prefs.id) else {
+        let connection = await NetworkTracker.shared.waitForActiveConnection(for: prefs.id)
+        // A newer stream owns the state now, e.g. after a home switch.
+        guard !Task.isCancelled else { return .ended }
+        guard let connection else {
             Logger.carPlay.warning("CarPlay: no active connection")
             showUnreachableIfEmpty()
             return .failed
@@ -333,7 +338,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             currentService = service
             currentConnection = connection
 
-            guard let page = try await fetchPage(sitemapName: sitemapName, service: service) else {
+            let page = try await fetchPage(sitemapName: sitemapName, service: service)
+            guard !Task.isCancelled else { return .ended }
+            guard let page else {
                 showUnreachableIfEmpty()
                 return .failed
             }
@@ -345,9 +352,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             do {
                 serverProps = try await service.getRoot()
             } catch {
+                guard !Task.isCancelled else { return .ended }
                 Logger.carPlay.warning("CarPlay server probe failed, will retry: \(error)")
                 return .failed
             }
+            guard !Task.isCancelled else { return .ended }
 
             if serverProps.hasSseSupport() {
                 await runSSE(sitemapName: sitemapName, connection: connection)
@@ -356,6 +365,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return .ended
         } catch {
+            guard !Task.isCancelled else { return .ended }
             Logger.carPlay.error("CarPlay stream error: \(error)")
             showUnreachableIfEmpty()
             return .failed
