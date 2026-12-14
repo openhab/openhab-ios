@@ -186,6 +186,8 @@ class OpenHABRootViewController: UIViewController {
         if let menu = SideMenuManager.default.rightMenuNavigationController {
             // don't try and push an already visible menu less you crash the app
             dismiss(animated: false) {
+                // UIKit can run this late, after an earlier call already presented the menu
+                guard menu.presentingViewController == nil else { return }
                 var topMostViewController: UIViewController? = if #available(iOS 13, *) {
                     UIApplication.shared.connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] }.last { $0.isKeyWindow }?.rootViewController
                 } else {
