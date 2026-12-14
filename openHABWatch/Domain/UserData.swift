@@ -37,6 +37,9 @@ final class UserData {
     // Cache last successful widgets to prevent empty state during reconnections
     private var cachedWidgets: [OpenHABWidget] = []
     private var currentlyLoadingSitemap: String?
+    /// The home the running page handling is for; nil when it started before the iPhone had
+    /// sent a home.
+    private var pageHandlingHomeId: UUID?
     /// Page ID of a linked page, `nil` for the root page.
     private var linkedPageId: String?
     private var lastObservedConnectionURL: String?
@@ -263,7 +266,13 @@ final class UserData {
         let sitemapName = AppSettings.shared.sitemapForWatch
         if !sitemapName.isEmpty {
             if let task = pageHandlingTask, !task.isCancelled {
-                if currentlyLoadingSitemap == sitemapName {
+                if currentlyLoadingSitemap == sitemapName,
+                   pageHandlingHomeId != nil,
+                   !activeConnection.isFor(home: pageHandlingHomeId) {
+                    // Two homes can name their watch sitemaps alike: the page is still the previous home's.
+                    Logger.userData.debug("Page handling task is for another home, forcing reload: \(sitemapName)")
+                    startPageHandling(sitemapName: sitemapName, force: true)
+                } else if currentlyLoadingSitemap == sitemapName {
                     Logger.userData.debug("Page handling task already running for correct sitemap: \(sitemapName)")
                 } else {
                     Logger.userData.debug("Page handling task for wrong sitemap, forcing reload: \(sitemapName)")
@@ -277,16 +286,12 @@ final class UserData {
     }
 
     func updateNetwork() async {
-        let connections = [
-            AppSettings.shared.localConnectionConfig,
-            AppSettings.shared.remoteConnectionConfig
-        ].compactMap(\.self)
-
-        guard !connections.isEmpty else {
-            Logger.userData.warning("No connections defined")
+        // The home the iPhone has sent knows about demo mode and a disabled remote connection
+        guard let home = AppSettings.shared.activeHome else {
+            Logger.userData.warning("No home received from the iPhone yet")
             return
         }
-        await NetworkTracker.shared.startTracking(connectionConfigurations: connections)
+        await NetworkTracker.shared.startTracking(for: home)
     }
 
     func startPageHandling(sitemapName: String, pageId: String = "", force: Bool = false) {
@@ -312,6 +317,7 @@ final class UserData {
             }
         }
         currentlyLoadingSitemap = sitemapName
+        pageHandlingHomeId = AppSettings.shared.activeHome?.id
         taskGeneration += 1
         let capturedGeneration = taskGeneration
 
@@ -334,15 +340,14 @@ final class UserData {
                 // startTracking is idempotent for unchanged active configurations.
                 await updateNetwork()
 
-                var connectionInfo = await NetworkTracker.shared.activeConnection
-                if connectionInfo == nil {
-                    connectionInfo = await waitForActiveConnection()
-                }
+                // The sitemap is the active home's: right after a home switch the connection
+                // can still be to the previous home's server, which doesn't know it.
+                var connectionInfo = await waitForActiveHomeConnection()
 
                 if connectionInfo == nil {
-                    Logger.userData.warning("No active connection after 20 s; restarting network tracking once and retrying")
+                    Logger.userData.warning("No connection to the active home after 20 s; restarting network tracking once and retrying")
                     await updateNetwork()
-                    connectionInfo = await waitForActiveConnection()
+                    connectionInfo = await waitForActiveHomeConnection()
                 }
 
                 guard let connectionInfo else {
@@ -411,9 +416,18 @@ final class UserData {
         }
     }
 
-    private func waitForActiveConnection(timeoutSeconds: Double = 20) async -> ConnectionInfo? {
+    /// The active connection as soon as it was made for the active home, or nil after the
+    /// timeout. Before the iPhone has sent a home, any connection counts.
+    private func waitForActiveHomeConnection(timeoutSeconds: Double = 20) async -> ConnectionInfo? {
         await withTaskGroup(of: ConnectionInfo?.self) { group in
-            group.addTask { await NetworkTracker.shared.waitForActiveConnection() }
+            let homeId = AppSettings.shared.activeHome?.id
+            group.addTask {
+                if let homeId {
+                    await NetworkTracker.shared.waitForActiveConnection(for: homeId)
+                } else {
+                    await NetworkTracker.shared.waitForActiveConnection()
+                }
+            }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
                 return nil
@@ -449,7 +463,14 @@ final class UserData {
         let pageId = openHABSitemapPage?.pageId ?? ""
         let sourcePrefix = (!sitemapName.isEmpty && !pageId.isEmpty) ? "org.openhab.ui.basic$\(sitemapName):\(pageId)" : nil
         do {
-            try await NetworkTracker.shared.send(to: item, command: command, sourcePrefix: sourcePrefix, deviceId: AppSettings.deviceId)
+            // The item is the active home's: never sent on another home's connection.
+            try await NetworkTracker.shared.send(
+                to: item,
+                command: command,
+                sourcePrefix: sourcePrefix,
+                deviceId: AppSettings.deviceId,
+                home: AppSettings.shared.activeHome?.id
+            )
         } catch {
             Logger.userData.error("Failed to send command '\(command)' to '\(item.name)': \(error.localizedDescription)")
         }
@@ -573,7 +594,12 @@ private extension UserData {
     /// `false` when the events aren't available, so the caller falls back to long polling.
     func followEvents(sitemapName: String, pageId: String, connectionInfo: ConnectionInfo) async -> Bool {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connectionInfo)
-        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId)
+        // Only the home's server knows the sitemap: the stream doesn't follow a switch to another home.
+        let stream = await sitemapEventStream.stream(
+            sitemap: sitemapName,
+            pageId: pageId,
+            homeId: AppSettings.shared.activeHome?.id
+        )
         var hasConnected = false
         var reloadTask: Task<Void, Never>?
         defer { reloadTask?.cancel() }

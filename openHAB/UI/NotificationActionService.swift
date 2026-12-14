@@ -149,9 +149,7 @@ final class NotificationActionService {
                 await Preferences.shared.switchActiveHome(to: targetHome.id)
             }
             let homePrefs = await Preferences.shared.currentHomePreferences
-            await NetworkTracker.shared.startTracking(
-                connectionConfigurations: homePrefs.trackedConnections
-            )
+            await NetworkTracker.shared.startTracking(for: homePrefs)
             let waitStart = Date()
             let connection = await NetworkTracker.shared.waitForActiveConnection()
             Logger.notificationNavigation.info(

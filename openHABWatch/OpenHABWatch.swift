@@ -42,10 +42,18 @@ struct OpenHABWatch: App {
             .tabViewStyle(.automatic)
             .environment(settings)
             .task {
-                let center = UNUserNotificationCenter.current()
-                _ = try? await center.requestAuthorization(
-                    options: [.alert, .sound, .badge]
-                )
+                #if DEBUG
+                // The permission prompt would cover the screenshots
+                let asksForNotifications = ProcessInfo.processInfo.environment["UITestWatchDemo"] == nil
+                #else
+                let asksForNotifications = true
+                #endif
+                if asksForNotifications {
+                    let center = UNUserNotificationCenter.current()
+                    _ = try? await center.requestAuthorization(
+                        options: [.alert, .sound, .badge]
+                    )
+                }
                 // Configure Kingfisher to use our app delegate for auth challenges
                 ImageDownloader.default.authenticationChallengeResponder = appDelegate
             }
