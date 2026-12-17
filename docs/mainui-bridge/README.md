@@ -102,7 +102,7 @@ doesn't know.
 | `theme`, `darkMode` | Theme to start with if the user hasn't picked one in Main UI. |
 | `initialHistory`, `initialProps` | Pages to put back, oldest first, and what each was opened with (`deep`, `defineVars`, as objects). Main UI opens the last one, with the others behind it for Back. |
 | `layout` | How much of the page the app's bars cover, so Main UI leaves room from the start. `navbarHeight` is the height of the app's top bar over the page: iOS lays its bar over the web view and sends `44`. An app whose bar sits above the web view sends `0`, for example Android with `{ insets: { top: 0, bottom: 0 }, navbarHeight: 0 }`. Main UI then leaves no room for the bar, and the app shows the page title. |
-| `autoplay` | The app plays and records audio without a touch in the page first. Main UI then starts voice when the page loads instead of waiting for a touch, which never comes when the user only uses the app's bar. iOS sends `true`. |
+| `autoplay` | The app plays and records audio without a touch in the page first. Main UI then starts voice when the page loads instead of waiting for a touch, which never comes when the user only uses the app's bar. iOS sends `true`. iOS mutes the microphone of a page it keeps for another home while that home is not on screen. |
 
 `features` can hold:
 

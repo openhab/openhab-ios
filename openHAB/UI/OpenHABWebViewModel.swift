@@ -299,6 +299,7 @@ class OpenHABWebViewModel: ObservableObject {
             webView.stopLoading()
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
+            handOverMicrophone(from: webView, to: newWebview)
             webView = newWebview
             bridge.webView = newWebview
             showMenu(of: newWebview)
@@ -402,6 +403,17 @@ class OpenHABWebViewModel: ObservableObject {
     }
 
     // MARK: - WKWebView instance management
+
+    /// A web view kept for another home still runs Main UI's voice, which may listen for a wake word.
+    /// Mute it off screen rather than stop it, so its voice picks up again when the home comes back.
+    private func handOverMicrophone(from old: WKWebView, to new: WKWebView) {
+        if old.microphoneCaptureState == .active {
+            old.setMicrophoneCaptureState(.muted)
+        }
+        if new.microphoneCaptureState == .muted {
+            new.setMicrophoneCaptureState(.active)
+        }
+    }
 
     private func getOrCreateWebView(for id: UUID, isCloudConnection: Bool) -> WKWebView {
         currentHomeId = id
