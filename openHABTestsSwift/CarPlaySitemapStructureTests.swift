@@ -416,6 +416,27 @@ struct CarPlaySitemapStructureTests {
     }
 
     @Test
+    func switchingGroupsBeforeListeningDoesNotRestartTheStream() {
+        delegate.repointSubscription(to: "1_0")
+
+        #expect(delegate.subscribedPageId == "1_0")
+        #expect(delegate.streamTask == nil)
+        #expect(delegate.refreshTask == nil)
+    }
+
+    @Test
+    func switchingGroupsWhileListeningRepointsInPlace() {
+        let reader = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+        delegate.sseReader = reader
+        delegate.repointSubscription(to: "1_0")
+
+        #expect(reader.isCancelled)
+        #expect(delegate.streamTask == nil)
+        #expect(delegate.refreshTask != nil)
+        delegate.refreshTask?.cancel()
+    }
+
+    @Test
     func templateIconsGetLightAndDarkVersions() throws {
         let dot = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in
             UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
