@@ -114,6 +114,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     let rootEventStream = SitemapEventStream()
     var rootStreamTask: Task<Void, Never>?
     var rootStreamTarget: String?
+    /// Reads the main stream; cancelling it points the stream at `subscribedPageId`.
+    var sseReader: Task<Void, Never>?
+    /// Long-polling follows the home page only, so a group switch just refreshes.
+    var isLongPolling = false
     var sessionConfiguration: CPSessionConfiguration?
     var currentListTemplate: CPListTemplate?
     var activeGroupId: String?
@@ -400,30 +404,48 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func runSSE(sitemapName: String, connection: ConnectionInfo) async {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connection)
         let homePageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
-        let pageId = subscribedPageId ?? homePageId
-        let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: currentHomeId)
-        Logger.carPlay.info("CarPlay SSE starting for \(sitemapName)/\(pageId)")
 
-        // Refresh on reconnect so structural changes missed during a disconnect are caught.
-        var needsRefreshOnReconnect = false
+        while !Task.isCancelled {
+            let pageId = subscribedPageId ?? homePageId
+            let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: currentHomeId)
+            Logger.carPlay.info("CarPlay SSE starting for \(sitemapName)/\(pageId)")
 
-        for await msg in stream {
-            guard !Task.isCancelled else { break }
-            switch msg {
-            case .connected:
-                Logger.carPlay.info("CarPlay SSE connected")
-                if needsRefreshOnReconnect {
-                    needsRefreshOnReconnect = false
-                    schedulePageRefresh(sitemapName: sitemapName)
+            // A separate task, so a group switch can end this read and point the stream elsewhere.
+            let reader = Task { @MainActor [weak self] in
+                // Refresh on reconnect so structural changes missed during a disconnect are caught.
+                var needsRefreshOnReconnect = false
+                for await msg in stream {
+                    guard let self, !Task.isCancelled else { return }
+                    switch msg {
+                    case .connected:
+                        Logger.carPlay.info("CarPlay SSE connected")
+                        if needsRefreshOnReconnect {
+                            needsRefreshOnReconnect = false
+                            schedulePageRefresh(sitemapName: sitemapName)
+                        }
+                    case let .disconnected(error):
+                        needsRefreshOnReconnect = true
+                        if let error {
+                            Logger.carPlay.warning("CarPlay SSE disconnected: \(error)")
+                        }
+                    case let .event(message):
+                        handleSseMessage(message, sitemapName: sitemapName)
+                    }
                 }
-            case let .disconnected(error):
-                needsRefreshOnReconnect = true
-                if let error {
-                    Logger.carPlay.warning("CarPlay SSE disconnected: \(error)")
-                }
-            case let .event(message):
-                handleSseMessage(message, sitemapName: sitemapName)
             }
+            sseReader = reader
+            await withTaskCancellationHandler {
+                await reader.value
+            } onCancel: {
+                reader.cancel()
+            }
+            // A newer stream may have its own reader by now.
+            if sseReader == reader {
+                sseReader = nil
+            }
+
+            // Only a group switch reads again; anything else ended the stream.
+            guard !Task.isCancelled, subscribedPageId ?? homePageId != pageId else { return }
         }
     }
 
@@ -457,14 +479,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
     }
 
-    /// Only the selected tab is subscribed, so switching refreshes first.
+    /// Only the selected group's page gets live updates.
     @MainActor
     func repointSubscription(to groupId: String) {
         let pageId: String? = groupId == Self.defaultGroupId ? nil : groupId
         guard pageId != subscribedPageId else { return }
         subscribedPageId = pageId
 
-        startStreaming()
+        // Not listening yet: the stream picks up the new page when it starts.
+        guard sseReader != nil || isLongPolling else { return }
+        sseReader?.cancel()
+        // Its rows got no updates while another group was selected.
+        schedulePageRefresh(sitemapName: currentSitemapName)
     }
 
     /// Whole sitemap, since `pollDataForPage` returns linked pages without widgets.
@@ -595,6 +621,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     @MainActor
     func runLongPoll(sitemapName: String, pageId: String, service: OpenAPIService) async {
         Logger.carPlay.info("CarPlay using long-poll for \(sitemapName)")
+        isLongPolling = true
+        defer { isLongPolling = false }
         do {
             for try await event in SitemapPageLoader.stream(sitemapName: sitemapName, pageId: pageId, service: service) {
                 guard !Task.isCancelled else { break }
