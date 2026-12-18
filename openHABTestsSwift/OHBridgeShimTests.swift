@@ -189,6 +189,38 @@ struct OHBridgeShimTests {
         #expect(navbar.trailing.first?.icon?.name == "f7:square_list")
     }
 
+    @Test("Reads the voice button's state from its classes, and sends its level while it listens")
+    func shimVoiceButton() async throws {
+        let page = ShimPage()
+        page.load(ShimPage.navbarHTML.replacingOccurrences(
+            of: #"<a class="link icon-only">"#,
+            with: #"<a class="link icon-only voice-button voice-listening" style="--voice-level: 0.42"><i class="icon f7-icons">mic_circle_fill</i></a><a class="link icon-only">"#
+        ))
+        let json = try await page.waitFor("JSON.stringify((__posted.filter(function (m) { return m.type === 'navbar.state' }).pop() || {}).payload || null)")
+        let navbar = try JSONDecoder().decode(OHBridgeNavbarState.self, from: Data(json.utf8))
+        #expect(navbar.trailing.first?.voice == OHBridgeVoice(state: "listening", wakeWord: false))
+        #expect(navbar.trailing.dropFirst().allSatisfy { $0.voice == nil })
+        let level = try await page.waitFor("JSON.stringify((__posted.filter(function (m) { return m.type === 'voice.level' }).pop() || {}).payload || null)")
+        #expect(level == #"{"level":0.42}"#)
+    }
+
+    @Test("Starts offline voice, as a touch in the page would, only where the app allows audio without one", arguments: [true, false])
+    func shimStartsOfflineVoice(autoplay: Bool) async throws {
+        let page = ShimPage(info: "{ features: ['navbar', 'menu'], autoplay: \(autoplay) }")
+        let html = ShimPage.navbarHTML.replacingOccurrences(
+            of: #"<a class="link icon-only">"#,
+            with: #"<a class="link icon-only voice-button voice-offline"><i class="icon f7-icons">mic_slash_fill</i></a><a class="link icon-only">"#
+        )
+        page.load(html.replacingOccurrences(
+            of: "</body>",
+            with: "<script>window.__keydowns = 0; document.body.addEventListener('keydown', function () { __keydowns++ })</script></body>"
+        ))
+        let keydowns = try await page.waitFor("""
+        __posted.some(function (m) { return m.type === 'navbar.state' }) ? String(__keydowns) : 'null'
+        """)
+        #expect(keydowns == (autoplay ? "1" : "0"))
+    }
+
     private func latestAuth(of page: ShimPage) async throws -> OHBridgeAuthState {
         let json = try await page.waitFor("JSON.stringify((__posted.filter(function (m) { return m.type === 'auth.state' }).pop() || {}).payload || null)")
         return try JSONDecoder().decode(OHBridgeAuthState.self, from: Data(json.utf8))
