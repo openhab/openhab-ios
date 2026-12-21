@@ -5,7 +5,7 @@ on:
  
 jobs:
   set_github_release:
-    runs-on: macos-26
+    runs-on: macos-27
     steps:
       - name: checkout
         uses: actions/checkout@v7

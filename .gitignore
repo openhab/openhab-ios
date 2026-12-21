@@ -8,6 +8,8 @@ git-template
 fastlane/README.md
 fastlane/report.xml
 fastlane/screenshots/
+fastlane/screenshots_raw/
+fastlane/watch_test_output/
 fastlane/test_output
 
 openHAB.app.dSYM.zip

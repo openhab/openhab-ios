@@ -379,15 +379,27 @@ struct OpenHABRootView: View {
                 if let json = env["UITestWebViewNavbarItems"],
                    let data = json.data(using: .utf8),
                    let raw = try? JSONDecoder().decode([[String: String]].self, from: data) {
-                    let actions = raw.compactMap { dict -> OHBridgeNavbarAction? in
-                        guard let label = dict["label"] else { return nil }
-                        return OHBridgeNavbarAction(id: dict["id"] ?? label, label: label, icon: nil, disabled: nil)
+                    // "voice": the voice button's states, one every 5 seconds, e.g. "listening>offline".
+                    let voiceStates = raw.map { $0["voice"]?.split(separator: ">").map(String.init) ?? [] }
+                    let steps = max(voiceStates.map(\.count).max() ?? 1, 1)
+                    let bars = (0 ..< steps).map { step in
+                        zip(raw, voiceStates).compactMap { dict, states -> OHBridgeNavbarAction? in
+                            guard let label = dict["label"] else { return nil }
+                            guard !states.isEmpty else {
+                                return OHBridgeNavbarAction(id: dict["id"] ?? label, label: label, icon: nil, disabled: nil)
+                            }
+                            let voice = OHBridgeVoice(state: states[min(step, states.count - 1)], wakeWord: false)
+                            let icon = OHBridgeIcon(name: "f7:mic_circle", md: nil, svg: nil)
+                            return OHBridgeNavbarAction(id: dict["id"] ?? label, label: label, icon: icon, disabled: nil, voice: voice)
+                        }
                     }
                     webViewModel.lockUITestContent()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        webViewModel.setUITestNavbar(OHBridgeNavbarState(
-                            title: "", titleInContent: false, hidden: false, back: nil, leading: actions, trailing: []
-                        ))
+                    for (step, actions) in bars.enumerated() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 + 5 * Double(step)) {
+                            webViewModel.setUITestNavbar(OHBridgeNavbarState(
+                                title: "", titleInContent: false, hidden: false, back: nil, leading: actions, trailing: []
+                            ))
+                        }
                     }
                 }
                 if env["UITestWebAuth"] == "pending" {
