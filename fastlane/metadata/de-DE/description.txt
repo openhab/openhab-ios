@@ -1,17 +1,16 @@
-Dies ist die native iOS- und Apple Watch-Begleit-App für openHAB – ein Open-Source-Hausautomationssystem.
+Die offizielle Begleit-App für openHAB – ein Open-Source-Hausautomationssystem.
+
+* Integriert sich nahtlos in Ihre eigene openHAB-Benutzeroberfläche (Main UI oder Sitemaps)
+* Steuern Sie alles auf Ihrem openHAB-Server direkt oder remote über den kostenlosen openHAB Cloud-Service (https://myopenhab.org)
+* Verbesserte Push-Benachrichtigungen mit Medien von openHAB Cloud und dem openHAB-Cloud-Binding
+* Unterstützt nativ iPhone, iPad und das iPhone Duo, mit zweispaltiger Darstellung auf dem großen Display
+* Die Apple Watch-App bietet alle Funktionalität Ihres Zuhauses am Handgelenk, CarPlay ermöglicht Zugriff auf die wichtigsten Funktionen im Auto
+* Widgets für Home- und Sperrbildschirm und Watch Complications erlauben direkten Zugriff auf Funktionen und Werte Ihres Zuhauses
 
 Das open Home Automation Bus (openHAB) Projekt zielt darauf ab, eine universelle Integrationsplattform bereitzustellen, die Heimautomationstechnologien in ein einziges intelligentes System integriert. Mit mehr als 3000 Geräten, die openHAB verbinden kann, gibt es praktisch nichts, was nicht integriert werden kann. Seine fortschrittliche, regelbasierte Architektur ermöglicht die vollständige Automatisierung mit mehreren beliebten Skriptsprachen (Java Script, Ruby, Python, Java, RDSL und mehr) sowie visuellen Regel-Designern, die entweder Drag-and-Drop-Schnittstellen oder einfache "Wenn/Dann"-Formulare verwenden. Die neue openHAB-Benutzeroberfläche ermöglicht es Benutzern, problemlos schöne Schnittstellen zu erstellen, die an ihre Bedürfnisse angepasst sind. openHAB ist so konzipiert, dass es absolut herstellerneutral sowie hardware-/protokollunabhängig ist.
 
-iOS-Hauptfunktionen:
-
-* Integriert sich nahtlos in Ihre eigene openHAB-Benutzeroberfläche (Hauptbenutzeroberfläche oder Sitemaps)
-* Steuern Sie alles auf Ihrem openHAB-Server direkt oder remote über den kostenlosen openHAB Cloud-Service (https://myopenhab.org)
-* Verbesserte Push-Benachrichtigungen mit Medien von openHAB Cloud und dem openHAB-Cloud-Binding
-* Apple Watch-Begleit-App
-* Unterstützt nativ sowohl iPhone als auch iPad
-
 Machen Sie openHAB zum zentralen Integrations- und Steuerungspunkt Ihres Smart Home.
-Sie finden openHAB unter http://www.openhab.org/
+Sie finden openHAB unter https://www.openhab.org/
 
 openHAB hat über 450 Add-Ons, die über 3000 Geräte unterstützen, darunter:
 

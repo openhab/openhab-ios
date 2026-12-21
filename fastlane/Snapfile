@@ -2,7 +2,7 @@
 
 #A list of devices you want to take the screenshots from
 devices([
-    "iPhone Air",               # 1260 x 2736, accepted for the 6.9-inch iPhone set
+    "iPhone 17",                # 1206 x 2622, the Dynamic Island (medium display) iPhone set (required)
     "iPad Pro 13-inch (M5)",    # 2064 x 2752, the 13-inch iPad set (required)
     "iPhone Duo"                # 1398 x 2034, the outer display. Required from April 2027
 ])
@@ -27,6 +27,9 @@ only_testing([
   "openHABUITests/OpenHABUITests/testShots",
   "openHABUITests/ShortcutsScreenshotUITests/testGoodNightShortcut"
 ])
+
+# A failed run is not repeated: the failures are deterministic and a repeat would run the whole UI test again
+number_of_retries(0)
 
 # Where should the resulting screenshots be stored?
 output_directory("./fastlane/screenshots")

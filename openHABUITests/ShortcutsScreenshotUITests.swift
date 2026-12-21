@@ -9,6 +9,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import UIKit
 import XCTest
 
 /// Builds a "good night" shortcut in the Shortcuts app from openHAB actions and a message, and captures the editor.
@@ -32,16 +33,31 @@ final class ShortcutsScreenshotUITests: XCTestCase {
 
     private var shortcuts: XCUIApplication!
 
-    override func setUp() async throws {
-        try await super.setUp()
+    /// Synchronous, because waiting for an element in an async setUp blocks the main actor and XCTest stops the runner as a stalled wait.
+    /// XCTest calls it on the main thread, so it may assume the isolation of the main actor.
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         continueAfterFailure = false
 
+        // The iPad and iPhone Duo simulators come without the Shortcuts app. Only the iPhone has it.
+        let deviceName = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? ""
+        let isPad = MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad }
+        try XCTSkipIf(isPad || deviceName.contains("Duo"), "The simulator \(deviceName) has no Shortcuts app")
+
+        nonisolated(unsafe) let test = self
+        MainActor.assumeIsolated {
+            test.launchApps()
+        }
+    }
+
+    private func launchApps() {
         // The item pickers of the actions list the items of the stored homes, which the openHAB app creates when it starts
         let openHAB = XCUIApplication()
         openHAB.launchEnvironment = ["UITest": "1"]
         setupSnapshot(openHAB)
         openHAB.launch()
-        XCTAssertTrue(openHAB.buttons["HamburgerButton"].waitForExistence(timeout: 60), "The openHAB app should start")
+        let started = openHAB.buttons["HamburgerButton"].waitForExistence(timeout: 60)
+        XCTAssertTrue(started, "The openHAB app should start")
 
         shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
         shortcuts.launch()
