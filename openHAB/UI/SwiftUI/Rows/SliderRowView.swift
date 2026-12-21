@@ -146,9 +146,7 @@ private struct SliderRowContent: View {
             // If server refresh advanced while dragging, only cancel when the server value diverges
             // meaningfully from the local drag value. This avoids jarring cancels on polling echoes.
             guard dragWidgetId == input.widgetId, let dragStartVersion else {
-                coordinator.cancel(now: Date())
-                dragStartVersion = nil
-                dragWidgetId = nil
+                cancelDragForServerChange()
                 return
             }
 
@@ -157,15 +155,22 @@ private struct SliderRowContent: View {
                 let currentDragValue = coordinator.dragValue ?? input.serverValue
                 let hasMeaningfulServerChange = abs(input.serverValue - currentDragValue) > threshold
                 if hasMeaningfulServerChange {
-                    coordinator.cancel(now: Date())
-                    self.dragStartVersion = nil
-                    dragWidgetId = nil
+                    cancelDragForServerChange()
                 } else {
                     // Accept this refresh as equivalent while preserving current drag interaction.
                     self.dragStartVersion = widgetVersion
                 }
             }
         }
+    }
+
+    /// The server value moved away from the drag. Drop the drag, and also any live update
+    /// still waiting in the throttle, which would otherwise overwrite the newer server value.
+    private func cancelDragForServerChange() {
+        coordinator.cancel(now: Date())
+        onCancelPending(input.sliderCommandKey)
+        dragStartVersion = nil
+        dragWidgetId = nil
     }
 
     private func resetDragTracking() {
