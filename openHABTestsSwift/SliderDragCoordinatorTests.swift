@@ -133,20 +133,69 @@ struct SliderDragCoordinatorTests {
     }
 
     @Test
-    func gestureEndWhileTheThumbKeepsMovingDoesNotRelease() {
+    func gestureEndWhileTheThumbKeepsMovingWaitsForTheThumbToSettle() {
         var coordinator = SliderDragCoordinator()
         _ = coordinator.fingerChanged(displayedValue: 10)
         _ = coordinator.valueChanged(40, displayedValue: 10, step: 1, now: start)
 
         let waiting = coordinator.fingerMayHaveLifted(now: start)
-        let continued = coordinator.valueChanged(41, displayedValue: 40, step: 1, now: start.addingTimeInterval(0.05))
-        let committed = coordinator.commitPendingLift(displayedValue: 40, now: start.addingTimeInterval(0.2))
+        let continued = coordinator.valueChanged(41, displayedValue: 40, step: 1, now: start.addingTimeInterval(0.1))
+        let early = coordinator.commitPendingLift(displayedValue: 41, now: start.addingTimeInterval(0.15))
 
         #expect(waiting)
         #expect(continued == [.change(41)])
-        #expect(committed == [])
+        #expect(early == [])
         #expect(coordinator.isDragging)
+        #expect(coordinator.pendingLift)
+        #expect(coordinator.fingerIsDown == false)
+
+        let settled = coordinator.commitPendingLift(displayedValue: 41, now: start.addingTimeInterval(0.25))
+        #expect(settled == [.release(41)])
+        #expect(coordinator.isDragging == false)
+    }
+
+    @Test
+    func stepSnapAfterTheLiftStillReleases() {
+        var coordinator = SliderDragCoordinator()
+        _ = coordinator.fingerChanged(displayedValue: 10)
+        _ = coordinator.valueChanged(40, displayedValue: 10, step: 1, now: start)
+
+        // A move of less than half a step is an echo. Only a full step is movement.
+        _ = coordinator.fingerMayHaveLifted(now: start)
+        let snap = coordinator.valueChanged(41, displayedValue: 40, step: 1, now: start.addingTimeInterval(0.05))
+        let released = coordinator.commitPendingLift(displayedValue: 41, now: start.addingTimeInterval(0.2))
+
+        #expect(snap == [.change(41)])
+        #expect(released == [.release(41)])
+        #expect(coordinator.fingerIsDown == false)
+        #expect(coordinator.isDragging == false)
+
+        let again = start.addingTimeInterval(1)
+        _ = coordinator.fingerChanged(displayedValue: 41)
+        let moved = coordinator.valueChanged(60, displayedValue: 41, step: 1, now: again)
+        let second = coordinator.fingerEnded(displayedValue: 41, now: again)
+
+        #expect(moved == [.change(60)])
+        #expect(second == [.release(60)])
+    }
+
+    @Test
+    func newTouchDuringTheLiftWaitKeepsTheDrag() {
+        var coordinator = SliderDragCoordinator()
+        _ = coordinator.fingerChanged(displayedValue: 10)
+        _ = coordinator.valueChanged(40, displayedValue: 10, step: 1, now: start)
+
+        _ = coordinator.fingerMayHaveLifted(now: start)
+        _ = coordinator.fingerChanged(displayedValue: 40)
+        let committed = coordinator.commitPendingLift(displayedValue: 40, now: start.addingTimeInterval(0.2))
+
+        #expect(committed == [])
+        #expect(coordinator.pendingLift == false)
         #expect(coordinator.fingerIsDown)
+        #expect(coordinator.isDragging)
+
+        let released = coordinator.fingerEnded(displayedValue: 40, now: start.addingTimeInterval(0.3))
+        #expect(released == [.release(40)])
     }
 
     @Test

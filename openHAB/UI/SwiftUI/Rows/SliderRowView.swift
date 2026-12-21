@@ -60,8 +60,8 @@ private func makeSliderRowContent(_ config: SliderRowConfig) -> SliderRowContent
 /// `SliderRowContent`'s `.task` returns to the main actor before committing, and cancels this wait
 /// when the row disappears or a newer gesture replaces it.
 @concurrent
-private func waitForSliderLiftConfirmation() async throws {
-    try await Task.sleep(for: .seconds(SliderDragCoordinator.liftConfirmationDelay))
+private func waitForSliderLiftConfirmation(_ interval: TimeInterval) async throws {
+    try await Task.sleep(for: .seconds(interval))
 }
 
 private struct SliderRowContent: View {
@@ -79,6 +79,9 @@ private struct SliderRowContent: View {
     @State private var dragStartVersion: Int?
     @State private var dragWidgetId: String?
     @State private var liftToken: UUID?
+    /// True while the drag gesture has the finger. Unlike `onEnded`, this also resets
+    /// when the system cancels the gesture, for example when the list starts scrolling.
+    @GestureState private var fingerOnSlider = false
 
     var body: some View {
         let displayedSliderValue = displayedValue(state: input)
@@ -105,15 +108,20 @@ private struct SliderRowContent: View {
             // A simultaneous drag records real finger contact so a late callback cannot send again.
             .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($fingerOnSlider) { _, fingerOnSlider, _ in
+                        fingerOnSlider = true
+                    }
                     .onChanged { _ in
                         perform({ session in
                             session.fingerChanged(displayedValue: displayedSliderValue)
                         }, state: input)
                     }
-                    .onEnded { _ in
-                        scheduleLiftConfirmation()
-                    }
             )
+        }
+        .onChange(of: fingerOnSlider) { _, fingerOnSlider in
+            // Covers both a normal end and a cancelled gesture, which never calls `onEnded`.
+            guard !fingerOnSlider else { return }
+            scheduleLiftConfirmation()
         }
         .onAppear {
             resetDragTracking()
@@ -172,42 +180,42 @@ private struct SliderRowContent: View {
     /// Release-only drags publish nothing until the finger lifts, so that refresh does not
     /// happen and the slider's own release animation must not cancel the only command.
     private func scheduleLiftConfirmation() {
+        guard input.sendsUpdatesDuringMove(realTimeSliders: realTimeSliders) else {
+            liftToken = nil
+            perform({ session in
+                session.fingerEnded(displayedValue: displayedValue(state: input), now: Date())
+            }, state: input)
+            return
+        }
+
         perform({ session in
             _ = session.fingerMayHaveLifted(now: Date())
             return []
         }, state: input)
         guard coordinator.pendingLift else { return }
 
-        let sendsDuringMove = input.sendsUpdatesDuringMove(realTimeSliders: realTimeSliders)
-        if !sendsDuringMove {
-            liftToken = nil
+        // Replacing the token cancels the previous wait. `.task(id:)` starts the new one.
+        liftToken = UUID()
+    }
+
+    /// Waits until the thumb has settled, then commits the lift. Movement during the wait
+    /// pushes the coordinator's deadline back, so this loops until the deadline holds.
+    private func confirmPendingLift() async {
+        guard let token = liftToken else { return }
+        while let deadline = coordinator.liftConfirmationDeadline {
+            do {
+                try await waitForSliderLiftConfirmation(max(deadline.timeIntervalSinceNow, 0))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, liftToken == token, coordinator.pendingLift else { return }
             perform({ session in
                 session.commitPendingLift(
                     displayedValue: displayedValue(state: input),
                     now: Date()
                 )
             }, state: input)
-            return
         }
-
-        // Replacing the token cancels the previous wait. `.task(id:)` starts the new one.
-        liftToken = UUID()
-    }
-
-    private func confirmPendingLift() async {
-        guard let token = liftToken else { return }
-        do {
-            try await waitForSliderLiftConfirmation()
-        } catch {
-            return
-        }
-        guard !Task.isCancelled, liftToken == token, coordinator.pendingLift else { return }
-        perform({ session in
-            session.commitPendingLift(
-                displayedValue: displayedValue(state: input),
-                now: Date()
-            )
-        }, state: input)
     }
 
     private func perform(_ update: (inout SliderDragCoordinator) -> [SliderDragCoordinator.Action],

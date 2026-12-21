@@ -30,13 +30,22 @@ struct SliderDragCoordinator: Equatable {
     static let postReleaseQuietInterval: TimeInterval = 0.6
 
     /// A drag-gesture end can be reported while the finger is still down, because a live
-    /// update refreshes the row. Wait this long, and keep the drag if the thumb keeps moving.
+    /// update refreshes the row. Wait until the thumb has been still this long before releasing.
     static let liftConfirmationDelay: TimeInterval = 0.15
 
     private(set) var isDragging = false
     private(set) var dragValue: Double?
     private(set) var fingerIsDown = false
-    private(set) var pendingLift = false
+    private(set) var pendingLift = false {
+        didSet {
+            if !pendingLift {
+                liftConfirmationDeadline = nil
+            }
+        }
+    }
+
+    /// When a pending lift may be committed. Thumb movement after the gesture end pushes it back.
+    private(set) var liftConfirmationDeadline: Date?
 
     private var suppressed = false
     private var releaseSent = false
@@ -83,14 +92,17 @@ struct SliderDragCoordinator: Equatable {
     }
 
     /// Same end signal as ``fingerEnded(_:now:)``, but the release waits for
-    /// ``commitPendingLift(displayedValue:now:)``. A value change in between means
-    /// the finger is still down and the gesture end was caused by a view update.
+    /// ``commitPendingLift(displayedValue:now:)``, which only commits once the thumb has
+    /// stopped moving for ``liftConfirmationDelay``. A new touch in between keeps the drag.
     mutating func fingerMayHaveLifted(now: Date) -> Bool {
         beginLift(now: now)
     }
 
     mutating func commitPendingLift(displayedValue: Double, now: Date) -> [Action] {
         guard pendingLift, !fingerIsDown else { return [] }
+        if let liftConfirmationDeadline, now < liftConfirmationDeadline {
+            return []
+        }
         pendingLift = false
         return finish(displayedValue: displayedValue, now: now)
     }
@@ -123,17 +135,18 @@ struct SliderDragCoordinator: Equatable {
             if approximately(newValue, anchor, step: step) {
                 return []
             }
-            pendingLift = false
-            fingerIsDown = true
-        }
-
-        if !fingerIsDown, isQuiet(now: now) {
+            // The thumb moved after the gesture ended. Either a row refresh ended the gesture
+            // while the finger is still down, or the slider snapped to a step after the finger
+            // lifted. Neither reports another gesture end, so marking the finger down here would
+            // leave it down for good. Keep the lift pending until the thumb settles instead.
+            liftConfirmationDeadline = now.addingTimeInterval(Self.liftConfirmationDelay)
+        } else if !fingerIsDown, isQuiet(now: now) {
             // The release animation moves the thumb after the finger is gone.
             // Treating that as a new drag leaves the finger marked down, and
             // every later release is then cancelled.
             return []
         }
-        if blocksSliderCallback(now: now) {
+        if !pendingLift, blocksSliderCallback(now: now) {
             return []
         }
 
@@ -204,6 +217,7 @@ struct SliderDragCoordinator: Equatable {
     /// Returns true when the thumb moved and a release should be sent.
     private mutating func beginLift(now: Date) -> Bool {
         if pendingLift {
+            liftConfirmationDeadline = now.addingTimeInterval(Self.liftConfirmationDelay)
             return true
         }
         let blocked = suppressed
@@ -227,6 +241,7 @@ struct SliderDragCoordinator: Equatable {
             return false
         }
         pendingLift = true
+        liftConfirmationDeadline = now.addingTimeInterval(Self.liftConfirmationDelay)
         return true
     }
 
