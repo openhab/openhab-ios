@@ -132,10 +132,10 @@ extension OHBridgeVoice {
     /// The same icons as Main UI's voice button.
     var symbol: SFSymbol {
         switch state {
-        case "offline": .micSlashFill
-        case "triggered", "listening": .micCircleFill
+        case "offline": .microphoneSlashFill
+        case "triggered", "listening": .microphoneCircleFill
         case "speaking": .speakerWave2Fill
-        default: .micCircle
+        default: .microphoneCircle
         }
     }
 
