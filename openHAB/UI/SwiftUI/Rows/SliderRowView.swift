@@ -284,7 +284,7 @@ private struct SliderRowContent: View {
             set: { newValue in
                 let displayed = displayedValue(state: state)
                 perform({ session in
-                    session.valueChanged(newValue, displayedValue: displayed, step: state.step, now: Date())
+                    session.valueChanged(newValue, displayedValue: displayed, step: state.safeStep, now: Date())
                 }, state: state)
             }
         )
