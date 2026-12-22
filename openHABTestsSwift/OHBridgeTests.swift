@@ -215,9 +215,9 @@ struct OHBridgeTests {
     }
 
     @Test("Draws the voice button with Main UI's icon for each state", arguments: [
-        ("offline", "mic.slash.fill"), ("idle", "mic.circle"), ("triggered", "mic.circle.fill"),
-        ("listening", "mic.circle.fill"), ("thinking", "mic.circle"), ("speaking", "speaker.wave.2.fill"),
-        ("something new", "mic.circle")
+        ("offline", "microphone.slash.fill"), ("idle", "microphone.circle"), ("triggered", "microphone.circle.fill"),
+        ("listening", "microphone.circle.fill"), ("thinking", "microphone.circle"), ("speaking", "speaker.wave.2.fill"),
+        ("something new", "microphone.circle")
     ])
     func voiceSymbols(state: String, symbol: String) {
         #expect(OHBridgeVoice(state: state, wakeWord: false).symbol.rawValue == symbol)
