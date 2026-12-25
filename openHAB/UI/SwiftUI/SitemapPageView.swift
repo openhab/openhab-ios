@@ -45,6 +45,8 @@ struct SitemapPageView: View {
                 viewModel.startPageHandling(forceRestart: true, reason: "pull-to-refresh")
             }
             .task {
+                // `task` can start before `onAppear`: an off-screen page would not start.
+                viewModel.markAppeared()
                 viewModel.startPageHandling()
                 prefsHideStatusBar = await Preferences.shared.hideStatusBar
                 prefsIdleOff = await Preferences.shared.idleOff
@@ -152,7 +154,7 @@ struct SitemapPageView: View {
     }
 
     private func handleDisappear() {
-        viewModel.stopPageHandling()
+        viewModel.markDisappeared()
         // Re-enable idle timer when leaving the view
         if idleTimerDisabled {
             IdleTimerService.shared.isDisabled = false

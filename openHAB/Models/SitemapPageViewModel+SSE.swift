@@ -17,6 +17,11 @@ private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "org.open
 
 @MainActor
 extension SitemapPageViewModel {
+    /// Whether the run setting up SSE still runs on a page on screen.
+    private var isStillWanted: Bool {
+        !Task.isCancelled && !isOffScreen
+    }
+
     func shouldUseSSE() -> Bool {
         ssePreferred && serverProperties?.hasSseSupport() == true
     }
@@ -28,12 +33,21 @@ extension SitemapPageViewModel {
 
         logger.info("Starting sitemap SSE for \(sitemap, privacy: .public)/\(pageId, privacy: .public)")
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: networkTracker.activeConnection)
+        // The run that started SSE may have been stopped while the stream was set up: by the
+        // page disappearing, or by a newer run that sets up its own.
+        guard isStillWanted else { return }
         let stream = await sitemapEventStream.stream(sitemap: sitemap, pageId: pageId, homeId: homeId)
+        guard isStillWanted else {
+            // Reading it from a cancelled task ends it at once, so it doesn't listen for nobody.
+            Task { for await _ in stream {} }.cancel()
+            return
+        }
 
+        // Holds the page only while it handles a message: a page whose view went away is freed,
+        // and its deinit cancels this task.
         sseStreamTask = Task { [weak self] in
-            guard let self else { return }
             for await msg in stream {
-                guard !Task.isCancelled else { break }
+                guard let self, !Task.isCancelled else { break }
                 handleSseOutput(msg)
             }
         }

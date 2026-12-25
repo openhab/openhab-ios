@@ -29,6 +29,14 @@ enum SitemapPageError: LocalizedError {
     }
 }
 
+/// What one page-handling run keeps from one result of the page to the next.
+@MainActor
+struct SitemapPageHandlingRun {
+    let id: UUID
+    var diagnostics: SitemapInitialLoadMeasurement
+    var lastResponseAt: Date?
+}
+
 enum CommandLifecycleSummary: Equatable {
     case idle
     case sending(count: Int)
