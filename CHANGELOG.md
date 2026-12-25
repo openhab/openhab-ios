@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- fix(sitemap): send one slider command on release (#1387)
+
 ## [Version 3.4.46, Build 344] - 2026-12-06Z
 
 - feat(fastlane): create and upload the App Store screenshots (#1397)

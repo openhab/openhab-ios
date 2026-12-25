@@ -166,6 +166,63 @@ struct OHBridgeTests {
         #expect(connected)
     }
 
+    @Test("Reads the voice button's state, and leaves it out of other buttons")
+    func readsVoiceButton() {
+        let json = #"""
+        {"v":1,"type":"navbar.state","payload":{"title":"Home","titleInContent":false,"hidden":false,"back":null,"leading":[],
+         "trailing":[{"id":"voice","label":"Voice","icon":{"name":"f7:mic_circle_fill"},"voice":{"state":"listening","wakeWord":true}},
+                     {"id":"edit","label":"Edit"}]}}
+        """#
+        guard case let .navbarState(state)? = events(for: json).first else {
+            Issue.record("expected a navbar state")
+            return
+        }
+        #expect(state.trailing.first?.voice == OHBridgeVoice(state: "listening", wakeWord: true))
+        #expect(state.trailing.first?.voice?.followsLevel == true)
+        #expect(state.trailing.last?.voice == nil)
+    }
+
+    @Test("Names the voice button the same in every state")
+    func namesVoiceButton() {
+        let names = ["offline", "listening", "speaking"].map { state in
+            OHBridgeNavbarAction(
+                id: "voice", label: "", icon: OHBridgeIcon(name: "f7:mic_circle", md: nil, svg: nil), disabled: nil,
+                voice: OHBridgeVoice(state: state, wakeWord: false)
+            ).accessibilityName
+        }
+        #expect(names == Array(repeating: String(localized: "Voice"), count: 3))
+    }
+
+    @Test("Drops the level once the voice button stops listening")
+    @MainActor
+    func resetsVoiceLevel() {
+        let voice = MainUIVoice()
+        voice.info = OHBridgeVoice(state: "listening", wakeWord: false)
+        voice.level = 0.6
+        voice.info = OHBridgeVoice(state: "speaking", wakeWord: false)
+        #expect(voice.level == 0.6)
+        voice.info = OHBridgeVoice(state: "idle", wakeWord: false)
+        #expect(voice.level == 0)
+    }
+
+    @Test("Reads voice.level")
+    func readsVoiceLevel() {
+        guard case let .voiceLevel(level)? = events(for: #"{"v":1,"type":"voice.level","payload":{"level":0.42}}"#).first else {
+            Issue.record("expected a voice level")
+            return
+        }
+        #expect(level == 0.42)
+    }
+
+    @Test("Draws the voice button with Main UI's icon for each state", arguments: [
+        ("offline", "microphone.slash.fill"), ("idle", "microphone.circle"), ("triggered", "microphone.circle.fill"),
+        ("listening", "microphone.circle.fill"), ("thinking", "microphone.circle"), ("speaking", "speaker.wave.2.fill"),
+        ("something new", "microphone.circle")
+    ])
+    func voiceSymbols(state: String, symbol: String) {
+        #expect(OHBridgeVoice(state: state, wakeWord: false).symbol.rawValue == symbol)
+    }
+
     @Test("Ignores unknown types and unreadable messages")
     func ignoresUnknown() {
         #expect(events(for: #"{"v":1,"type":"something.new","payload":{}}"#).isEmpty)
