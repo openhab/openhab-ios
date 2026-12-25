@@ -31,6 +31,8 @@ class SitemapPageViewModel: ObservableObject {
     @Published var openHABRootUrl: String?
     @Published var showSearchField = false
     @Published var commandStates: [String: WidgetCommandLifecycleState] = [:]
+    /// Active home's Real-time Sliders setting. Sliders read this while the thumb is moving.
+    @Published private(set) var realTimeSliders = false
     @Published private(set) var trackerStatus: NetworkStatus = .stopped
     @Published var widgetUpdateVersions: [String: Int] = [:]
     @Published private(set) var rowInputs: [SitemapRowInput] = []
@@ -345,6 +347,9 @@ extension SitemapPageViewModel {
     /// Linked pages keep the sitemap their caller set, and stop when the home changes, since it
     /// is the previous home's.
     func applyHomePreferences(_ prefs: HomePreferences) {
+        // Linked pages keep the sitemap the caller opened. They still show sliders,
+        // so the preference is applied before the returns below.
+        realTimeSliders = prefs.realTimeSliders
         let homeWasKnown = homeId != nil
         let homeDidChange = homeWasKnown && homeId != prefs.id
         homeId = prefs.id
