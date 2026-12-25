@@ -14,7 +14,7 @@
 // Android app can inject the same file.
 //
 // Runs at document start, after the host has installed window.OHBridge. Reads:
-//   OHBridge.info               startup data from the host (features, initialHistory, layout, …)
+//   OHBridge.info               startup data from the host (features, initialHistory, layout, autoplay, …)
 //   window.OHBridgeShimConfig   { basePath }: what Main UI's addresses hang off, no trailing slash
 //
 // Stands down when Main UI speaks the bridge itself: it took over OHBridge.onmessage, or said
@@ -367,6 +367,54 @@
 
   var nextProxyId = 0
   var backEl = null
+  var voiceEl = null
+
+  var VOICE_STATES = ['offline', 'idle', 'triggered', 'listening', 'thinking', 'speaking']
+
+  // Main UI's voice button names its state in a class, e.g. voice-listening.
+  function voiceOf(el) {
+    if (!el.classList.contains('voice-button')) return null
+    for (var i = 0; i < VOICE_STATES.length; i++) {
+      if (el.classList.contains('voice-' + VOICE_STATES[i])) {
+        return { state: VOICE_STATES[i], wakeWord: el.classList.contains('voice-wake-word') }
+      }
+    }
+    return null
+  }
+
+  var voiceStarted = false
+
+  // Main UI waits for a touch in the page before it starts voice, as browsers block audio until
+  // then. An app that allows audio without one has its bar outside the page, so send a key press.
+  function startVoice() {
+    if (voiceStarted || !info.autoplay) return
+    voiceStarted = true
+    document.body.dispatchEvent(new KeyboardEvent('keydown'))
+  }
+
+  var levelTimer = null
+  var lastLevel = null
+
+  // While the voice button listens or speaks, send its sound level about 15 times a second. Main UI
+  // writes it to the button's --voice-level, which the page observer does not see.
+  function syncVoiceLevel() {
+    var voice = voiceEl && voiceOf(voiceEl)
+    var follows = active && voice && (voice.state === 'listening' || voice.state === 'speaking')
+    if (!follows) {
+      clearInterval(levelTimer)
+      levelTimer = null
+      lastLevel = null
+      return
+    }
+    if (levelTimer) return
+    levelTimer = setInterval(function () {
+      if (!active || !voiceEl) return syncVoiceLevel()
+      var level = Math.round(parseFloat(voiceEl.style.getPropertyValue('--voice-level')) * 100) / 100
+      if (isNaN(level) || level === lastLevel) return
+      lastLevel = level
+      send('voice.level', { level: Math.min(Math.max(level, 0), 1) })
+    }, 66)
+  }
 
   // A button keeps its id for as long as it stays in the page, so an id the host holds still
   // finds it, and an unchanged navbar reads back the same. The counter keeps ids unique across
@@ -396,6 +444,7 @@
       !barOutside() && navbar.classList.contains('navbar-large') && !navbar.classList.contains('navbar-large-collapsed')
 
     backEl = null
+    voiceEl = null
 
     var buttons = navbar.querySelectorAll(
       '.navbar-inner .left a, .navbar-inner .left button, .navbar-inner .right a, .navbar-inner .right button'
@@ -425,6 +474,12 @@
       var action = { id: proxyIdOf(el), label: label }
       if (icon) action.icon = icon
       if (el.classList.contains('disabled') || el.disabled) action.disabled = true
+      var voice = voiceOf(el)
+      if (voice) {
+        action.voice = voice
+        voiceEl = el
+        if (voice.state === 'offline') startVoice()
+      }
       ;(inRight ? state.trailing : state.leading).push(action)
     })
     return state
@@ -455,6 +510,7 @@
     syncPagePadding(!!pageNavbar())
     syncDocumentPadding(false)
     var state = readNavbar(navbar)
+    syncVoiceLevel()
     if (covered) state.hidden = true
     if (covered || cardOpen()) state.covered = true
     // A page made without a navbar (hideNavbar, kiosk mode), not one whose navbar scrolled away.
@@ -780,7 +836,7 @@
     popover: '.popover.modal-in',
     actions: '.actions-modal.modal-in',
     dialog: '.dialog.modal-in',
-    card: '.card-expandable.card-opened'
+    card: '.card-expandable.card-opened, .card-expandable.card-opening'
   }
   var MODAL_SELECTOR = Object.keys(MODAL_KINDS)
     .map(function (kind) {
