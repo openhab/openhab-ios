@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [Version 3.4.47, Build 345] - 2026-12-25Z
+
+- Fix sitemap slider release command burst (#1389)
+- Expect the renamed microphone symbols in the voice icon test (#1410)
+- Use the renamed microphone symbols in the voice label (#1409)
+- Support the 5.3 Main UI voice button in the app's bar (#1403)
+- chore: build with Xcode 27.2 and update fastlane
+- chore(deps): bump addressable from 2.9.1 to 2.10.0 (#1391)
+- fix: tie every connection to the home it was made for (#1400)
+- fix: don't ask one home's server for another home's sitemap or items (#1399)
+
 - fix(sitemap): send one slider command on release (#1387)
 
 ## [Version 3.4.46, Build 344] - 2026-12-06Z
