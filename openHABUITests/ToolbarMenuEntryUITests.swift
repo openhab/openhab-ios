@@ -200,4 +200,31 @@ final class ToolbarMenuEntryUITests: XCTestCase {
         launch()
         choose(menuIsOpen, named: "App Settings", leavesMenu: false)
     }
+
+    /// An `f7:` icon is text in an icon font, which must not become part of what the row is called.
+    func testPageIconsAreNotReadOut() {
+        app.launchEnvironment["UITestServer"] = """
+        {"version":"5.0.0","endpoints":["ui"],"pages":[\
+        {"uid":"f7","label":"Framework7 Page","icon":"f7:house"},\
+        {"uid":"oh","label":"Dryer Page","icon":"oh:dryer"},\
+        {"uid":"material","label":"Material Page","icon":"material:settings"},\
+        {"uid":"iconify","label":"Iconify Page","icon":"iconify:mdi:tumble-dryer"}],\
+        "sitemaps":[{"name":"home","label":"UITest Sitemap","icon":"washingmachine"}]}
+        """
+        launch()
+        app.buttons["HamburgerButton"].tap()
+
+        for label in ["Framework7 Page", "Dryer Page", "Material Page", "Iconify Page"] {
+            let row = app.buttons.matching(identifier: label).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20), "'\(label)' is in the menu")
+            XCTAssertEqual(row.label, label, "The row is called what the page is called")
+        }
+
+        // The icons come from the network, so what they look like is for a person to judge.
+        pause(3)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Menu page icons"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
 }

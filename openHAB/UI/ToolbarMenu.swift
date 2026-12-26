@@ -10,7 +10,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
 import CommonUI
-import Kingfisher
 import OpenHABCore
 import os.log
 import SFSafeSymbols
@@ -891,38 +890,16 @@ extension ToolbarMenu {
         )
     }
 
+    /// Hidden from accessibility: the row's label says it all, and an `f7:` icon is text that would
+    /// be read out.
     private func pageIcon(for page: OpenHABUIPage) -> some View {
-        Group {
-            if page.icon.isEmpty || page.icon.isNoneIcon {
-                Image(systemSymbol: .squareGrid2x2).resizable().scaledToFit()
-            } else {
-                let url = Endpoint.iconForDrawer(
-                    rootUrl: MainActorNetworkTracker.shared.activeConnection?.configuration.url ?? "",
-                    icon: page.icon
-                ).url
-                KFImage(url)
-                    .placeholder { Image(systemSymbol: .squareGrid2x2).resizable().scaledToFit() }
-                    .resizable()
-                    .scaledToFit()
-            }
-        }
+        OHBridgeIconView(name: page.icon, size: iconWidth)
+            .accessibilityHidden(true)
     }
 
     private func sitemapIcon(for sitemap: OpenHABSitemap) -> some View {
-        Group {
-            if sitemap.icon.isEmpty {
-                Image("openHABIcon").resizable()
-            } else {
-                let url = Endpoint.iconForDrawer(
-                    rootUrl: MainActorNetworkTracker.shared.activeConnection?.configuration.url ?? "",
-                    icon: sitemap.icon
-                ).url
-                KFImage(url)
-                    .placeholder { Image("openHABIcon").resizable() }
-                    .resizable()
-            }
-        }
-        .scaledToFit()
+        OHBridgeIconView(name: sitemap.icon, size: iconWidth, fallback: Image("openHABIcon"))
+            .accessibilityHidden(true)
     }
 
     // MARK: - Helpers

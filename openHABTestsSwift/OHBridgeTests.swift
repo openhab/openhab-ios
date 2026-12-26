@@ -11,6 +11,7 @@
 
 import Foundation
 @testable import openHAB
+import SwiftUI
 import Testing
 import WebKit
 
@@ -402,5 +403,38 @@ struct OHBridgeTests {
         let root = "http://openhab.local:8080"
         #expect(OHBridgeIconView.imageURL(for: "oh:classic:light", rootURL: root)?.absoluteString.hasPrefix("\(root)/icon/light") == true)
         #expect(OHBridgeIconView.imageURL(for: "material:settings", rootURL: root)?.host == "api.iconify.design")
+    }
+
+    @Test("Every way to write an icon has a URL that serves it", arguments: [
+        ("dryer", "/icon/dryer"),
+        ("oh:dryer", "/icon/dryer"),
+        ("oh:classic:dryer", "/icon/dryer"),
+        ("f7:house_fill", "/f7/house-fill.svg"),
+        ("material:settings", "/ic/baseline-settings.svg"),
+        ("iconify:mdi:tumble-dryer", "/mdi/tumble-dryer.svg")
+    ])
+    func imagePaths(name: String, path: String) throws {
+        let url = try #require(OHBridgeIconView.imageURL(for: name, rootURL: "http://openhab.local:8080"))
+        #expect(url.path == path)
+        if path.hasPrefix("/icon/") {
+            // openHAB's own icons are SVG only, a custom one may be PNG only.
+            #expect(url.query?.contains("format=SVG") == true)
+            #expect(url.query?.contains("anyFormat=true") == true)
+        }
+    }
+
+    @Test("Single-color Iconify icons contrast with the background")
+    func iconifyColor() throws {
+        func color(_ scheme: ColorScheme) throws -> String? {
+            let url = try #require(OHBridgeIconView.imageURL(for: "iconify:mdi:home", rootURL: nil, colorScheme: scheme))
+            return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "color" }?.value
+        }
+        #expect(try color(.dark)?.uppercased() == "#FFFFFF")
+        #expect(try color(.light)?.uppercased() == "#000000")
+    }
+
+    @Test("No icon and the none icon show the fallback", arguments: ["", "none", "oh:none", "oh:classic:none"])
+    func noIcon(name: String) {
+        #expect(OHBridgeIconView(name: name).icon == nil)
     }
 }
