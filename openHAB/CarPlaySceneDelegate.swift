@@ -110,6 +110,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var streamTask: Task<Void, Never>?
     var refreshTask: Task<Void, Never>?
     var preferencesTask: Task<Void, Never>?
+    var connectionTask: Task<Void, Never>?
     let sitemapEventStream = SitemapEventStream()
     /// Keeps the group widgets live; the main stream follows the selected group's page.
     let rootEventStream = SitemapEventStream()
@@ -195,6 +196,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         interfaceController.setRootTemplate(placeholderTemplate(), animated: false, completion: nil)
         startStreaming()
         startObservingPreferences()
+        startObservingConnection()
         Logger.carPlay.info("CarPlay scene connected")
     }
 
@@ -206,6 +208,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         refreshTask = nil
         preferencesTask?.cancel()
         preferencesTask = nil
+        connectionTask?.cancel()
+        connectionTask = nil
         pendingIconURLs.removeAll()
         failedIcons.removeAll()
         rootStreamTask?.cancel()
@@ -650,6 +654,41 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         } catch {
             Logger.carPlay.error("CarPlay long-poll error: \(error)")
         }
+    }
+}
+
+// MARK: - Connection changes
+
+extension CarPlaySceneDelegate {
+    func startObservingConnection() {
+        connectionTask?.cancel()
+        connectionTask = Task { @MainActor [weak self] in
+            for await state in await NetworkTracker.shared.stateStream() {
+                guard let self, !Task.isCancelled else { return }
+                followConnection(state.activeConnection)
+            }
+        }
+    }
+
+    /// Moves to the home's new connection, e.g. from local to remote when driving away.
+    /// The screen stays as it is until the page has loaded again.
+    @MainActor
+    func followConnection(_ connection: ConnectionInfo?) {
+        // Without a current connection the stream is still starting and picks its own.
+        guard let connection, let current = currentConnection,
+              connection.isFor(home: currentHomeId),
+              connection.configuration != current.configuration else { return }
+        do {
+            currentService = try OpenAPIService(connectionConfiguration: connection.configuration)
+        } catch {
+            Logger.carPlay.error("CarPlay could not use the new connection: \(error)")
+            return
+        }
+        currentConnection = connection
+        Logger.carPlay.info("CarPlay connection changed, restarting stream")
+        refreshTask?.cancel()
+        refreshTask = nil
+        startStreaming()
     }
 }
 

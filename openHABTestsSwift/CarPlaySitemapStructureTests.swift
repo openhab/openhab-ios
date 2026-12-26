@@ -455,6 +455,56 @@ struct CarPlaySitemapStructureTests {
         #expect(opened == ["car", "1_0"])
     }
 
+    // MARK: - Connection changes
+
+    func connection(_ url: String, home: UUID) -> ConnectionInfo {
+        ConnectionInfo(
+            configuration: ConnectionConfiguration(url: url, username: "", password: ""),
+            version: 1,
+            homeId: home
+        )
+    }
+
+    @Test
+    func aNewConnectionTakesOverCommandsAndRestartsTheStream() throws {
+        let home = UUID()
+        let local = try service()
+        let oldStream = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+        delegate.currentHomeId = home
+        delegate.currentConnection = connection("https://local.invalid", home: home)
+        delegate.currentService = local
+        delegate.streamTask = oldStream
+
+        let remote = connection("https://remote.invalid", home: home)
+        delegate.followConnection(remote)
+        delegate.streamTask?.cancel()
+
+        #expect(oldStream.isCancelled)
+        #expect(delegate.currentConnection == remote)
+        #expect(delegate.currentService !== local)
+        // A row drawn before the change sends over the new connection.
+        #expect(delegate.commandService(drawnWith: local) === delegate.currentService)
+    }
+
+    @Test
+    func otherConnectionStatesLeaveTheStreamAlone() {
+        let home = UUID()
+        let local = connection("https://local.invalid", home: home)
+        let remote = connection("https://remote.invalid", home: home)
+        delegate.currentHomeId = home
+
+        // Still starting.
+        delegate.followConnection(remote)
+        #expect(delegate.streamTask == nil)
+
+        delegate.currentConnection = local
+        delegate.followConnection(nil)
+        delegate.followConnection(local)
+        delegate.followConnection(connection("https://remote.invalid", home: UUID()))
+        #expect(delegate.streamTask == nil)
+        #expect(delegate.currentConnection == local)
+    }
+
     // MARK: - Double taps
 
     @Test
