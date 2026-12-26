@@ -389,7 +389,7 @@ private struct MainUINavigationContent: View {
         if action.voice != nil {
             OHBridgeVoiceLabel(model: webViewModel.voice, title: action.accessibilityName, vertical: barIsVertical)
         } else if !barIsVertical {
-            OHBridgeIconView(icon: action.icon, size: 24, fallback: .questionmarkCircle)
+            OHBridgeIconView(icon: action.icon, size: 24, fallback: Image(systemSymbol: .questionmarkCircle))
         } else {
             Label(action.accessibilityName, systemSymbol: action.icon?.toolbarSymbol ?? .squareGrid2x2)
         }

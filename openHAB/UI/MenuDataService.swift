@@ -20,12 +20,14 @@ struct UITestServerFixture: Decodable {
     struct Page: Decodable {
         let uid: String
         let label: String
+        let icon: String?
         let visibleTo: [String]?
     }
 
     struct Sitemap: Decodable {
         let name: String
         let label: String
+        let icon: String?
     }
 
     let version: String?
@@ -37,7 +39,7 @@ struct UITestServerFixture: Decodable {
     let refusesSignIn: Bool?
 
     var menuSitemaps: [OpenHABSitemap] {
-        (sitemaps ?? []).map { OpenHABSitemap(name: $0.name, icon: "", label: $0.label, link: "", page: nil) }
+        (sitemaps ?? []).map { OpenHABSitemap(name: $0.name, icon: $0.icon ?? "", label: $0.label, link: "", page: nil) }
     }
 
     var server: MainUIServer {
@@ -49,7 +51,7 @@ struct UITestServerFixture: Decodable {
             OpenHABUIPage(
                 uid: page.uid,
                 label: page.label,
-                icon: "",
+                icon: page.icon ?? "",
                 order: OpenHABUIPage.defaultOrder + index,
                 url: "/page/\(page.uid)",
                 visibleTo: page.visibleTo ?? []

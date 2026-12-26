@@ -59,13 +59,17 @@ enum F7IconFont {
     }
 }
 
-/// Draws an icon sent over the bridge the way Main UI would.
+/// Draws an openHAB icon the way Main UI would, whether it was sent over the bridge or read from
+/// the configuration of a page or sitemap.
 struct OHBridgeIconView: View {
     let icon: OHBridgeIcon?
-    var size: CGFloat = 20
-    var fallback: SFSymbol = .squareGrid2x2
+    let size: CGFloat
+    /// Shown when there is no icon, and until it has loaded.
+    let fallback: Image
 
     var networkTracker = MainActorNetworkTracker.shared
+
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         content
@@ -82,13 +86,15 @@ struct OHBridgeIconView: View {
                 .lineLimit(1)
                 .fixedSize()
         } else if let name = icon?.name, !name.isEmpty,
-                  let url = Self.imageURL(for: name, rootURL: networkTracker.activeConnection?.configuration.url) {
+                  let url = Self.imageURL(for: name, rootURL: networkTracker.activeConnection?.configuration.url, colorScheme: colorScheme) {
             KFImage(url)
                 .withOpenHABCredentials(for: networkTracker.activeConnection)
                 .setProcessor(OpenHABImageProcessor())
                 .placeholder { fallbackImage }
                 .resizable()
                 .scaledToFit()
+                // KFImage keeps the first URL it loads, but the color scheme and the connection change.
+                .id(url)
         } else if let svg = icon?.svg, let image = Self.image(fromSVG: svg) {
             Image(uiImage: image)
                 .renderingMode(.template)
@@ -100,21 +106,36 @@ struct OHBridgeIconView: View {
     }
 
     private var fallbackImage: some View {
-        Image(systemSymbol: fallback)
+        fallback
             .resizable()
             .scaledToFit()
     }
 
+    init(icon: OHBridgeIcon?, size: CGFloat = 20, fallback: Image = Image(systemSymbol: .squareGrid2x2)) {
+        self.icon = icon
+        self.size = size
+        self.fallback = fallback
+    }
+
+    /// - Parameter name: An icon as openHAB configures it, e.g. `f7:house` or `dryer`. Empty and
+    ///   `none` show the fallback.
+    init(name: String, size: CGFloat = 20, fallback: Image = Image(systemSymbol: .squareGrid2x2)) {
+        let icon = name.isEmpty || name.isNoneIcon ? nil : OHBridgeIcon(name: name, md: nil, svg: nil)
+        self.init(icon: icon, size: size, fallback: fallback)
+    }
+
     /// `oh:` and bare names come from the server; `material:`, `iconify:` and any `f7:` name the
-    /// bundled font lacks come from Iconify, as they do in Main UI.
-    static func imageURL(for name: String, rootURL: String?) -> URL? {
+    /// bundled font lacks come from Iconify, as they do in Main UI. Iconify applies the color to
+    /// single-color icons only, which would otherwise be black on a dark background.
+    static func imageURL(for name: String, rootURL: String?, colorScheme: ColorScheme = .light) -> URL? {
         Endpoint.icon(
             rootUrl: rootURL ?? "",
             version: 2,
             icon: name,
             state: nil,
             iconType: .svg,
-            iconColor: ""
+            // Not "white" and "black": those names swap in dark mode themselves.
+            iconColor: colorScheme == .dark ? "#FFFFFF" : "#000000"
         )?.url
     }
 

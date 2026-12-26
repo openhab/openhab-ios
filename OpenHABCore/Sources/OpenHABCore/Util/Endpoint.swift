@@ -261,14 +261,6 @@ public extension Endpoint {
             queryItems: queryItems
         )
     }
-
-    static func iconForDrawer(rootUrl: String, icon: String) -> Endpoint {
-        Endpoint(
-            baseURL: rootUrl,
-            path: "/icon/\(icon).png",
-            queryItems: []
-        )
-    }
 }
 
 public extension SitemapNameLabelDisplayMode {
