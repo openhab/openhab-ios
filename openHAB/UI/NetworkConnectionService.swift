@@ -10,7 +10,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
 import Combine
-import Kingfisher
 import OpenHABCore
 import os.log
 import SwiftUI
@@ -133,20 +132,5 @@ class NetworkConnectionService: ObservableObject {
         DispatchQueue.main.async { [weak self] in
             self?.certificateAlert = nil
         }
-    }
-}
-
-// MARK: - Kingfisher authentication
-
-extension NetworkConnectionService: AuthenticationChallengeResponsible {
-    nonisolated func downloader(_ downloader: ImageDownloader,
-                                didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        await onReceiveSessionChallenge(with: challenge)
-    }
-
-    nonisolated func downloader(_ downloader: ImageDownloader,
-                                task: URLSessionTask,
-                                didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        await onReceiveSessionTaskChallenge(with: challenge)
     }
 }

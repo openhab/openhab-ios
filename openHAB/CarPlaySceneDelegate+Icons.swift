@@ -176,6 +176,14 @@ extension CarPlaySceneDelegate {
         )?.url
     }
 
+    /// Every update asks again, so a failed icon waits before its next try.
+    @MainActor
+    func shouldFetchIcon(_ key: String, now: Date = .now) -> Bool {
+        guard iconCache[key] == nil, !pendingIconURLs.contains(key) else { return false }
+        guard let failedAt = failedIcons[key] else { return true }
+        return now.timeIntervalSince(failedAt) >= Self.iconRetryInterval
+    }
+
     /// Fetches what isn't cached, then re-renders.
     @MainActor
     func fetchRemoteIcons(for widgets: [OpenHABWidget],
@@ -192,7 +200,7 @@ extension CarPlaySceneDelegate {
             guard let url = iconURL(name: widget.icon, widget: widget, includeState: !isGroup) else { continue }
             let key = url.absoluteString
             wanted.insert(key)
-            if iconCache[key] == nil, !pendingIconURLs.contains(key) {
+            if shouldFetchIcon(key) {
                 urls.insert(url)
             }
         }
@@ -211,6 +219,7 @@ extension CarPlaySceneDelegate {
                 pendingIconURLs.remove(url.absoluteString)
 
                 guard let image else {
+                    failedIcons[url.absoluteString] = .now
                     Logger.carPlay.warning("CarPlay icon fetch failed: \(url.absoluteString, privacy: .public)")
                     return
                 }

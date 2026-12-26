@@ -413,7 +413,6 @@ struct OpenHABRootView: View {
                     menuData.injectForUITest(server: server.server, pages: server.menuPages, sitemaps: server.menuSitemaps)
                 }
                 #endif
-                ImageDownloader.default.authenticationChallengeResponder = networkService
                 notificationService.onPendingWebViewNavigation = { [weak weakWebViewModel = webViewModel] in
                     weakWebViewModel?.markPendingExplicitNavigation()
                 }
