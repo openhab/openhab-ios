@@ -93,6 +93,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     static let placeholderIconNames: Set<String> = ["", "none", "text", "frame"]
 
     static let iconCacheLimit = 120
+    static let iconRetryInterval: TimeInterval = 60
 
     static let onOffMappings = [
         OpenHABWidgetMapping(command: "ON", label: String(localized: "carplay_on")),
@@ -135,6 +136,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var detailTemplate: CarPlayDetail?
     var pendingStep: PendingStep?
     var choiceHeaderImageKey: String?
+    /// Each choice screen sends one command.
+    var choiceSent = false
     var currentTabBarTemplate: CPTabBarTemplate?
     var groupTemplates: [String: CPListTemplate] = [:]
     var currentGroupIds: [String] = []
@@ -150,6 +153,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var currentSitemapName = ""
     var currentHomeId: UUID?
     var pendingIconURLs: Set<String> = []
+    /// When each icon last failed to load.
+    var failedIcons: [String: Date] = [:]
     var iconCache: [String: UIImage] = [:]
     /// Never evicted.
     var activeIconKeys: Set<String> = []
@@ -202,6 +207,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         preferencesTask?.cancel()
         preferencesTask = nil
         pendingIconURLs.removeAll()
+        failedIcons.removeAll()
         rootStreamTask?.cancel()
         rootStreamTask = nil
         rootStreamTarget = nil
@@ -341,6 +347,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let service = try OpenAPIService(connectionConfiguration: connection.configuration)
             currentService = service
             currentConnection = connection
+            failedIcons.removeAll()
 
             let page = try await fetchPage(sitemapName: sitemapName, service: service)
             guard !Task.isCancelled else { return .ended }
@@ -400,14 +407,23 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         )
     }
 
+    /// - Parameter openStream: Subscribes to a page; tests replace it.
     @MainActor
-    func runSSE(sitemapName: String, connection: ConnectionInfo) async {
+    func runSSE(sitemapName: String,
+                connection: ConnectionInfo,
+                openStream: (@MainActor (String) async -> AsyncStream<StreamOutput<SitemapEventMessage>>)? = nil) async {
         await sitemapEventStream.startMonitoringNetworkIfNeeded(initialConnection: connection)
         let homePageId = currentPage.map { $0.pageId.isEmpty ? sitemapName : $0.pageId } ?? sitemapName
 
         while !Task.isCancelled {
             let pageId = subscribedPageId ?? homePageId
-            let stream = await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: currentHomeId)
+            let stream = if let openStream {
+                await openStream(pageId)
+            } else {
+                await sitemapEventStream.stream(sitemap: sitemapName, pageId: pageId, homeId: currentHomeId)
+            }
+            // The group may have changed while subscribing, when there was no reader to cancel.
+            guard subscribedPageId ?? homePageId == pageId else { continue }
             Logger.carPlay.info("CarPlay SSE starting for \(sitemapName)/\(pageId)")
 
             // A separate task, so a group switch can end this read and point the stream elsewhere.

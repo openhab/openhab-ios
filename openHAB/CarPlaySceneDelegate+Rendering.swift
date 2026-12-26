@@ -491,13 +491,27 @@ extension CarPlaySceneDelegate {
     func pushChoiceDetail(for widget: OpenHABWidget,
                           mappings: [OpenHABWidgetMapping],
                           service: OpenAPIService) {
+        guard detailTemplate == nil else { return }
         let template = CPListTemplate(
             title: widget.displayState.labelText,
             sections: [choiceSection(for: widget, mappings: mappings, service: service)]
         )
-        detailTemplate = .choice(template, widget.widgetId, mappings)
+        choiceSent = false
         choiceHeaderImageKey = rowImageKey(for: widget)
-        interfaceController?.pushTemplate(template, animated: true, completion: nil)
+        pushDetail(.choice(template, widget.widgetId, mappings))
+    }
+
+    /// Callers check `detailTemplate` first, so a double tap opens one screen.
+    @MainActor
+    func pushDetail(_ detail: CarPlayDetail) {
+        detailTemplate = detail
+        interfaceController?.pushTemplate(detail.template, animated: true) { [weak self] success, error in
+            guard !success else { return }
+            Logger.carPlay.error("CarPlay detail screen failed to open: \(String(describing: error))")
+            // Otherwise every later tap would be ignored.
+            guard let self, detailTemplate?.template === detail.template else { return }
+            detailTemplate = nil
+        }
     }
 
     @MainActor
@@ -514,10 +528,13 @@ extension CarPlaySceneDelegate {
                 accessoryType: .none
             )
             item.handler = { [weak self] _, completion in
-                self?.send(mapping: mapping, for: widget, service: service)
-                self?.detailTemplate = nil
-                self?.interfaceController?.popTemplate(animated: true, completion: nil)
-                completion()
+                defer { completion() }
+                // A second tap can land while the screen is closing.
+                guard let self, !choiceSent else { return }
+                choiceSent = true
+                send(mapping: mapping, for: widget, service: service)
+                detailTemplate = nil
+                interfaceController?.popTemplate(animated: true, completion: nil)
             }
             return item
         }
@@ -554,6 +571,7 @@ extension CarPlaySceneDelegate {
     /// An information template, because its title can be updated in place.
     @MainActor
     func pushStepperDetail(for initialWidget: OpenHABWidget, service: OpenAPIService) {
+        guard detailTemplate == nil else { return }
         let ds = initialWidget.displayState
         let step = ds.step.valueText(step: ds.step)
 
@@ -587,8 +605,7 @@ extension CarPlaySceneDelegate {
             }
         }
         pendingStep = nil
-        detailTemplate = .stepper(template, widgetId)
-        interfaceController?.pushTemplate(template, animated: true, completion: nil)
+        pushDetail(.stepper(template, widgetId))
     }
 
     /// The nav bar is the only large text, so the value goes there.
@@ -598,7 +615,7 @@ extension CarPlaySceneDelegate {
         if let value = stepperValueText(for: widget)?.trimmingCharacters(in: .whitespaces), !value.isEmpty {
             return "\(ds.labelText) \(value)"
         }
-        let unit = widget.unit.map { " \($0)" } ?? (widget.renderingKind == .slider ? "%" : "")
+        let unit = Self.unit(for: widget).map { " \($0)" } ?? (widget.renderingKind == .slider ? "%" : "")
         return "\(ds.labelText) \(stepperValue(for: widget).valueText(step: ds.step))\(unit)"
     }
 
@@ -662,7 +679,7 @@ extension CarPlaySceneDelegate {
             minValue: ds.minValue,
             maxValue: ds.maxValue,
             isDecreasing: decreasing
-        )
+        ).droppingFloatNoise
         guard newValue != current, let name = widget.item?.name else {
             Logger.carPlay.info("CarPlay step ignored: already at limit, or widget has no item")
             return
@@ -679,10 +696,15 @@ extension CarPlaySceneDelegate {
             refreshDetailTemplate()
         }
 
-        let command = NumberState(value: newValue, unit: widget.unit).commandString
+        let command = NumberState(value: newValue, unit: Self.unit(for: widget)).commandString
         Task {
             await Self.sendCommand(command, to: name, service: service)
         }
+    }
+
+    /// Same as the phone's rows: falls back to the unit in the item's state.
+    static func unit(for widget: OpenHABWidget) -> String? {
+        SitemapRowInputMapper.resolvedUnit(from: WidgetMappingSnapshot(widget: widget))
     }
 
     @MainActor
@@ -727,5 +749,12 @@ extension CarPlaySceneDelegate {
         } catch {
             Logger.carPlay.error("CarPlay command \(item) = \(command) failed: \(error)")
         }
+    }
+}
+
+extension Double {
+    /// 0.1 + 0.2 gives 0.30000000000000004; this makes it 0.3.
+    var droppingFloatNoise: Double {
+        (self * 1_000_000).rounded() / 1_000_000
     }
 }

@@ -437,6 +437,89 @@ struct CarPlaySitemapStructureTests {
     }
 
     @Test
+    func switchingGroupsWhileSubscribingIsNotMissed() async {
+        let connection = ConnectionInfo(
+            configuration: ConnectionConfiguration(url: "https://example.invalid", username: "", password: ""),
+            version: 1
+        )
+        var opened: [String] = []
+
+        await delegate.runSSE(sitemapName: "car", connection: connection) { pageId in
+            opened.append(pageId)
+            if opened.count == 1 {
+                delegate.repointSubscription(to: "1_0")
+            }
+            return AsyncStream { $0.finish() }
+        }
+
+        #expect(opened == ["car", "1_0"])
+    }
+
+    // MARK: - Double taps
+
+    @Test
+    func doubleTappingARowOpensOneScreen() throws {
+        let service = try service()
+        let light = switchWidget(id: "w", label: "Porch")
+        delegate.pushChoiceDetail(for: light, mappings: CarPlaySceneDelegate.onOffMappings, service: service)
+        let first = try #require(delegate.detailTemplate?.template)
+        delegate.pushChoiceDetail(for: light, mappings: CarPlaySceneDelegate.onOffMappings, service: service)
+        delegate.pushStepperDetail(for: numberWidget(id: "n", state: "1"), service: service)
+
+        #expect(delegate.detailTemplate?.template === first)
+    }
+
+    @Test
+    func anOptionIsUsedOncePerScreen() throws {
+        let service = try service()
+        let light = switchWidget(id: "w", label: "Porch")
+        delegate.pushChoiceDetail(for: light, mappings: CarPlaySceneDelegate.onOffMappings, service: service)
+        let template = try #require(delegate.detailTemplate?.template as? CPListTemplate)
+        let row = try #require(template.sections.first?.items.first as? CPListItem)
+
+        var completions = 0
+        row.handler?(row) { completions += 1 }
+        #expect(delegate.choiceSent)
+        #expect(delegate.detailTemplate == nil)
+
+        // Ignored, so it leaves a newer screen alone.
+        delegate.detailTemplate = .choice(template, "w", CarPlaySceneDelegate.onOffMappings)
+        row.handler?(row) { completions += 1 }
+        #expect(delegate.detailTemplate != nil)
+        #expect(completions == 2)
+
+        delegate.detailTemplate = nil
+        delegate.pushChoiceDetail(for: light, mappings: CarPlaySceneDelegate.onOffMappings, service: service)
+        #expect(!delegate.choiceSent)
+    }
+
+    // MARK: - Step commands
+
+    @Test
+    func steppingLeavesNoFloatNoise() {
+        #expect((0.1 + 0.2).droppingFloatNoise == 0.3)
+        #expect(NumberState(value: (0.1 + 0.2).droppingFloatNoise, unit: nil).commandString == "0.3")
+        #expect(21.55.droppingFloatNoise == 21.55)
+    }
+
+    @Test(arguments: [("21.5 °C", "°C"), ("21.5", nil)] as [(String, String?)])
+    func unitFallsBackToTheItemState(state: String, expected: String?) {
+        #expect(CarPlaySceneDelegate.unit(for: numberWidget(id: "w", state: state)) == expected)
+    }
+
+    // MARK: - Failed icons
+
+    @Test
+    func failedIconsWaitBeforeRetrying() {
+        let failedAt = Date.now
+        #expect(delegate.shouldFetchIcon("icon", now: failedAt))
+        delegate.failedIcons["icon"] = failedAt
+
+        #expect(!delegate.shouldFetchIcon("icon", now: failedAt + 1))
+        #expect(delegate.shouldFetchIcon("icon", now: failedAt + CarPlaySceneDelegate.iconRetryInterval))
+    }
+
+    @Test
     func templateIconsGetLightAndDarkVersions() throws {
         let dot = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in
             UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
