@@ -686,7 +686,7 @@ extension SitemapRowInputMapper {
         )
     }
 
-    private static func resolvedUnit(from snapshot: WidgetMappingSnapshot) -> String? {
+    static func resolvedUnit(from snapshot: WidgetMappingSnapshot) -> String? {
         if let explicitUnit = snapshot.unit, !explicitUnit.isEmpty {
             return explicitUnit
         }

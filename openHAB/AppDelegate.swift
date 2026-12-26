@@ -83,6 +83,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         UNUserNotificationCenter.current().delegate = notificationDelegate
 
+        // Here, not in the root view, which never appears when CarPlay launches the app.
+        ImageDownloader.default.authenticationChallengeResponder = self
+
         Logger.appDelegate.info("didFinishLaunchingWithOptions ended")
 
         // Defer non-essential initialization to after first frame renders
@@ -225,6 +228,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
 
         return .newData
+    }
+}
+
+// MARK: - Kingfisher authentication
+
+extension AppDelegate: AuthenticationChallengeResponsible {
+    nonisolated func downloader(_ downloader: ImageDownloader,
+                                didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        await onReceiveSessionChallenge(with: challenge)
+    }
+
+    nonisolated func downloader(_ downloader: ImageDownloader,
+                                task: URLSessionTask,
+                                didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        await onReceiveSessionTaskChallenge(with: challenge)
     }
 }
 
