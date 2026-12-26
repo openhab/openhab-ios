@@ -698,7 +698,7 @@ extension CarPlaySceneDelegate {
 
         let command = NumberState(value: newValue, unit: Self.unit(for: widget)).commandString
         Task {
-            await Self.sendCommand(command, to: name, service: service)
+            await Self.sendCommand(command, to: name, service: commandService(drawnWith: service))
         }
     }
 
@@ -732,15 +732,21 @@ extension CarPlaySceneDelegate {
         Task {
             let pressed = !mapping.command.isEmpty
             if pressed {
-                await Self.sendCommand(mapping.command, to: name, service: service)
+                await Self.sendCommand(mapping.command, to: name, service: commandService(drawnWith: service))
             }
             if let release = mapping.releaseCommand, !release.isEmpty {
                 if pressed {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
-                await Self.sendCommand(release, to: name, service: service)
+                await Self.sendCommand(release, to: name, service: commandService(drawnWith: service))
             }
         }
+    }
+
+    /// Unchanged rows and open screens outlive a connection change, so use the current service.
+    @MainActor
+    func commandService(drawnWith service: OpenAPIService) -> OpenAPIService {
+        currentService ?? service
     }
 
     static func sendCommand(_ command: String, to item: String, service: OpenAPIService) async {
