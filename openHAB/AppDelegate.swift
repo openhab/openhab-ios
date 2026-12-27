@@ -128,6 +128,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         configureImageCoders()
 
         ScreenSaverManager.shared.applyCurrentPreferences()
+        Task { await IdleTimerService.shared.applyPreference() }
         // Start monitoring items for widget updates after the app is configured.
         WidgetItemMonitor.shared.startMonitoring()
     }
@@ -237,7 +238,7 @@ extension AppDelegate {
         // Dismiss the screensaver overlay and restore brightness before the app leaves the
         // foreground (Control Center, an incoming call, the app switcher, backgrounding, etc.),
         // rather than leaving that cleanup to happen reactively on the next touch.
-        NotificationCenter.default.post(name: .disableScreenSaver, object: nil)
+        ScreenSaverManager.shared.suspend()
     }
 
     func application(_ application: UIApplication, shouldSaveApplicationState coder: NSCoder) -> Bool {
@@ -291,10 +292,6 @@ extension AppDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         NotificationCenter.default.post(name: .appDidBecomeActive, object: nil)
-        Task { @MainActor in
-            ScreenSaverManager.shared.applyCurrentPreferences()
-        }
-
         Task {
             await WidgetItemMonitor.shared.cleanupStaleItems()
         }

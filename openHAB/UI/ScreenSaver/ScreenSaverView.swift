@@ -28,9 +28,6 @@ struct ScreenSaverView: View {
             ZStack {
                 Color.black
                     .ignoresSafeArea()
-                    .onTapGesture {
-                        NotificationCenter.default.post(name: .wakeScreenSaver, object: nil)
-                    }
 
                 TimelineView(.periodic(from: .now, by: 1.0)) { context in
                     let fontName = validatedFontName()
@@ -51,6 +48,7 @@ struct ScreenSaverView: View {
                                 .foregroundStyle(.white.opacity(alphaFactor))
                         }
                     }
+                    .accessibilityIdentifier("ScreenSaverClock")
                     .opacity(fadeOpacity)
                     .position(layout.position(
                         in: geometry.size,
