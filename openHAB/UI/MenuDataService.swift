@@ -41,7 +41,7 @@ struct UITestServerFixture: Decodable {
     }
 
     var server: MainUIServer {
-        MainUIServer(majorVersion: version.flatMap { Int($0.split(separator: ".").first ?? "") }, endpoints: Set(endpoints))
+        MainUIServer(version: version.flatMap { OpenHABVersion($0) }, endpoints: Set(endpoints))
     }
 
     var menuPages: [OpenHABUIPage] {

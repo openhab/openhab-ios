@@ -165,7 +165,7 @@ struct NumberStateTests {
 
     @Test("toItemType parses item type strings")
     func toItemType() {
-        #expect("NumberItem".toItemType() == OpenHABItem.ItemType.number)
+        #expect("Number".toItemType() == OpenHABItem.ItemType.number)
         #expect("Number:Temperature".toItemType() == OpenHABItem.ItemType.numberWithDimension)
         #expect("String".toItemType() == OpenHABItem.ItemType.stringItem)
         #expect("blabla".toItemType() == nil)

@@ -11,6 +11,7 @@
 
 import Foundation
 @testable import openHAB
+import OpenHABCore
 import Testing
 
 @Suite("MainUIAuthTracker")
@@ -25,7 +26,7 @@ struct MainUIAuthTrackerTests {
     private let signedInRoot = OHBridgeAuthState(user: OHBridgeUser(name: "root", roles: ["administrator"]), noAuth: false)
     private let signedOut = OHBridgeAuthState(user: nil, noAuth: false)
     private let noAuth = OHBridgeAuthState(user: nil, noAuth: true)
-    private let signInServer = MainUIServer(majorVersion: 5, endpoints: ["auth", "items", "ui"])
+    private let signInServer = MainUIServer(version: OpenHABVersion(major: 5, minor: 2), endpoints: ["auth", "items", "ui"])
 
     private func key(_ url: URL?, home: UUID? = nil) -> MainUIAuthKey {
         MainUIAuthKey(home: home ?? self.home, url: url)!
@@ -251,7 +252,7 @@ struct MainUIAuthTrackerTests {
 
     @Test("A server without sign-in is open even while the page has not said")
     func openServerNeverResolves() {
-        let open = MainUIServer(majorVersion: 4, endpoints: ["items"])
+        let open = MainUIServer(version: OpenHABVersion(major: 4, minor: 3), endpoints: ["items"])
         #expect(MainUIAccess(server: open, status: .unknown) == .open)
     }
 

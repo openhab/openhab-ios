@@ -141,7 +141,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             updateTemplate(page: page, service: service)
 
             let serverProps = try? await service.getRoot()
-            if serverProps?.hasSseSupport() == true {
+            if serverProps != nil {
                 await runSSE(sitemapName: sitemapName, connection: connection, homeId: prefs.id)
             } else {
                 await runLongPoll(sitemapName: sitemapName, pageId: page.pageId, service: service)
