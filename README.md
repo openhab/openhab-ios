@@ -86,7 +86,7 @@ Example:
 
 This will be sent if the local or remote server challenges for authentication, or if "Always Send Credentials" is checked on.
 If using the openHAB cloud, these should be set to those login credentials.
-To use an [API token](https://www.openhab.org/docs/configuration/apitokens.html) for a direct connection to openHAB, enter it as the username and leave the password empty. The app then sends it with every request to the server.
+To use an [API token](https://www.openhab.org/docs/configuration/apitokens.html) for a direct connection to openHAB, enter it as the username and leave the password empty. The app then sends it with every request to the REST API of the server, but not with requests for images and videos.
 
 ### Application Settings
 

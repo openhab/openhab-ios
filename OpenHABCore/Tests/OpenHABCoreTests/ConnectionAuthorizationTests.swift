@@ -53,6 +53,21 @@ struct ConnectionAuthorizationTests {
         #expect(configuration(username: "oh.phone.abc").preemptiveAuthorizationHeader == nil)
     }
 
+    /// The image proxy of openHAB hands the header on to the camera, in place of the camera's own
+    /// credentials.
+    @Test("An API token does not go with images and videos, not even on the host of the connection", arguments: [
+        "http://192.168.2.10:8080/icon/light",
+        "http://192.168.2.10:8080/proxy?sitemap=home&widgetId=0001",
+        "https://example.com/camera.jpg"
+    ])
+    func apiTokenWithImages(url: String) {
+        let configuration = configuration(username: "oh.phone.abc", password: "")
+        #expect(configuration.preemptiveAuthorizationHeader(for: URL(string: url)) == nil)
+        // Not even if the user chose to always send the credentials.
+        let alwaysSending = self.configuration(username: "oh.phone.abc", password: "", alwaysSend: true)
+        #expect(alwaysSending.preemptiveAuthorizationHeader(for: URL(string: url)) == nil)
+    }
+
     @Test("Another host does not get them", arguments: [
         ("http://192.168.2.10:8080/icon/light", true),
         ("https://192.168.2.10/video", true),
