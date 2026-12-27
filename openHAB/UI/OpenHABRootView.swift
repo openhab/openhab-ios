@@ -314,7 +314,11 @@ struct OpenHABRootView: View {
         .task { await followAssistiveTechnology(UIAccessibility.switchControlStatusDidChangeNotification) }
         // The switch in the iOS Settings app may have changed while the app was in the background.
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+            guard phase == .active else {
+                // Control Center or another app must not be left dimmed.
+                ScreenSaverManager.shared.suspend()
+                return
+            }
             Task { await loadBarSetting() }
             Task { await IdleTimerService.shared.applyPreference() }
             ScreenSaverManager.shared.applyCurrentPreferences()

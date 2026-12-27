@@ -13,6 +13,7 @@
 import Testing
 import UIKit
 
+/// The tests do not suspend, because the notifications reach the managers of all tests that are running.
 @MainActor
 struct ScreenSaverManagerTests {
     private let manager = ScreenSaverManager()
@@ -20,6 +21,11 @@ struct ScreenSaverManagerTests {
 
     private func startMonitoring() {
         manager.startMonitoring(window: window, configuration: ScreenSaverConfiguration(idleInterval: 600, isEnabled: true))
+    }
+
+    private func showSaver() {
+        startMonitoring()
+        manager.presentSaver(configuration: ScreenSaverConfiguration(isEnabled: true, enablesAutoDimming: false))
     }
 
     private func recognizers() -> [TouchActivityRecognizer] {
@@ -87,6 +93,30 @@ struct ScreenSaverManagerTests {
         NotificationCenter.default.post(name: .activateScreenSaver, object: nil)
         startMonitoring()
         #expect(manager.idleTimer?.isValid == true)
+    }
+
+    @Test("The activate command keeps a saver that is already showing")
+    func activateKeepsShownSaver() throws {
+        showSaver()
+        defer { manager.suspend() }
+        let shown = try #require(manager.overlayWindow)
+
+        NotificationCenter.default.post(name: .activateScreenSaver, object: nil)
+
+        #expect(manager.overlayWindow === shown)
+    }
+
+    @Test("The activate command shows a new saver while the old one fades out")
+    func activateDuringFadeOut() throws {
+        showSaver()
+        defer { manager.suspend() }
+        let old = try #require(manager.overlayWindow)
+
+        NotificationCenter.default.post(name: .disableScreenSaver, object: nil)
+        #expect(manager.overlayWindow == nil)
+        NotificationCenter.default.post(name: .activateScreenSaver, object: nil)
+        let new = try #require(manager.overlayWindow)
+        #expect(new !== old)
     }
 
     @Test("Leaving the foreground does not disable the saver")

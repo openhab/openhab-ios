@@ -37,7 +37,7 @@ final class ScreenSaverManager: NSObject {
 
     private weak var window: UIWindow?
 
-    private var overlayWindow: UIWindow?
+    private(set) var overlayWindow: UIWindow?
 
     private var previousBrightness: CGFloat?
 
@@ -142,10 +142,9 @@ final class ScreenSaverManager: NSObject {
             withTimeInterval: configuration.idleInterval,
             repeats: false
         ) { [weak self] _ in
-            guard let self else { return }
-
-            Task { @MainActor in
-                self.showSaver()
+            // Not in a task, which could still show the saver after the timer is invalidated.
+            MainActor.assumeIsolated {
+                self?.showSaver()
             }
         }
     }
@@ -204,7 +203,8 @@ final class ScreenSaverManager: NSObject {
     }
 
     private func dismissSaverIfNeeded() {
-        guard overlayWindow != nil else { return }
+        // Released before the fade, so that a new saver can be shown during it.
+        guard let overlay = overlayWindow.take() else { return }
         Logger.screenSaver.debug("Dismissing screen saver")
         if configuration.enablesAutoDimming {
             if configuration.restoresBrightness {
@@ -214,13 +214,10 @@ final class ScreenSaverManager: NSObject {
                 screen?.brightness = target
             }
         }
-        // Animate dismissal for the overlay window
         UIView.animate(withDuration: 0.2) {
-            self.overlayWindow?.alpha = 0
+            overlay.alpha = 0
         } completion: { _ in
-            // Clean up overlay window
-            self.overlayWindow?.isHidden = true
-            self.overlayWindow = nil
+            overlay.isHidden = true
         }
     }
 
@@ -265,7 +262,6 @@ final class ScreenSaverManager: NSObject {
     @objc private func handleActivateNotification() {
         Logger.screenSaver.debug("Received activate screen saver notification")
         isDisabledByCommand = false
-        dismissSaverIfNeeded()
         showSaver()
     }
 }

@@ -234,13 +234,6 @@ extension Notification.Name {
 }
 
 extension AppDelegate {
-    func applicationWillResignActive(_ application: UIApplication) {
-        // Dismiss the screensaver overlay and restore brightness before the app leaves the
-        // foreground (Control Center, an incoming call, the app switcher, backgrounding, etc.),
-        // rather than leaving that cleanup to happen reactively on the next touch.
-        ScreenSaverManager.shared.suspend()
-    }
-
     func application(_ application: UIApplication, shouldSaveApplicationState coder: NSCoder) -> Bool {
         false
     }

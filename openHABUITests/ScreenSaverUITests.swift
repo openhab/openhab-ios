@@ -87,6 +87,26 @@ final class ScreenSaverUITests: XCTestCase {
         XCTAssertTrue(clock.waitForNonExistence(timeout: 3), "A tap on the clock should dismiss the saver")
     }
 
+    /// VoiceOver and Switch Control need something to activate.
+    func testSaverHasAnAccessibleDismissButton() {
+        app.launchEnvironment["UITestScreenSaverSeconds"] = "5"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["Dismiss Screen Saver"].waitForExistence(timeout: 20), "The saver should have a dismiss button")
+    }
+
+    /// The saver does not wait for a touch after the app was in the background.
+    func testLeavingTheAppDismissesTheSaver() {
+        app.launchEnvironment["UITestScreenSaverSeconds"] = "15"
+        app.launch()
+        XCTAssertTrue(clock.waitForExistence(timeout: 30), "The saver should appear")
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+
+        XCTAssertTrue(clock.waitForNonExistence(timeout: 5), "Leaving the app should dismiss the saver")
+    }
+
     /// The setting applies to Main UI, and still does after the app was in the background.
     func testIdleTimeoutIsDisabledInMainUI() {
         app.launchEnvironment["UITestIdleOff"] = "1"

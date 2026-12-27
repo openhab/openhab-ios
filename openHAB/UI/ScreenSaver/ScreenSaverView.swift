@@ -28,6 +28,13 @@ struct ScreenSaverView: View {
             ZStack {
                 Color.black
                     .ignoresSafeArea()
+                    // VoiceOver and Switch Control can wake the saver even with the time and date hidden.
+                    .accessibilityElement()
+                    .accessibilityLabel("Dismiss Screen Saver")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction {
+                        NotificationCenter.default.post(name: .wakeScreenSaver, object: nil)
+                    }
 
                 TimelineView(.periodic(from: .now, by: 1.0)) { context in
                     let fontName = validatedFontName()
