@@ -134,6 +134,43 @@ struct SectionToggleHeader: View {
     }
 }
 
+/// Takes the place of the pages when the server refused the sign-in for them. A symbol, which says
+/// in a popup what it means when tapped.
+private struct SignInRefusedSymbol: View {
+    let size: CGFloat
+    @State private var showsExplanation = false
+
+    private let explanation: LocalizedStringKey =
+        "The server refused the sign-in, so the pages cannot be shown. Check the credentials in the connection settings."
+
+    var body: some View {
+        Button {
+            showsExplanation = true
+        } label: {
+            Image(systemSymbol: .lockTrianglebadgeExclamationmark)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(explanation))
+        .accessibilityIdentifier("PagesSignInRefused")
+        .popover(isPresented: $showsExplanation) {
+            Text(explanation)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(idealWidth: 260)
+                .padding()
+                .accessibilityIdentifier("PagesSignInRefusedExplanation")
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 // MARK: - Toolbar dropdown menu
 
 /// Toolbar dropdown menu replacing the SideMenu drawer.
@@ -431,6 +468,8 @@ extension ToolbarMenu {
         .background(currentRowBackground(currentMainUIRoute == homeRoute))
         if menuData.isLoading, menuData.uiPages.isEmpty {
             loadingRow(label: String(localized: "Pages"))
+        } else if menuData.isSignInRefused, menuData.uiPages.isEmpty {
+            SignInRefusedSymbol(size: iconWidth)
         } else {
             ForEach(MainUIMenu.pinnedPages(menuData.uiPages, access: access), id: \.uid) { page in
                 let route = "/page/\(page.uid)"

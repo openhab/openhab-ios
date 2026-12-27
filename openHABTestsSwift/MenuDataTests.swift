@@ -9,6 +9,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import Foundation
 @testable import openHAB
 import OpenHABCore
 import Testing
@@ -254,6 +255,33 @@ struct MenuDataTests {
         #expect(service.sitemaps.isEmpty)
         #expect(service.uiTiles.isEmpty)
         #expect(service.uiPages.isEmpty)
+    }
+
+    // MARK: - Refused sign-in
+
+    @Test("says that the sign-in was refused until the pages arrive")
+    func signInRefused() {
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        #expect(!service.isSignInRefused)
+
+        service.pagesFailed(with: OpenAPIServiceError.unAuthorized)
+        #expect(service.isSignInRefused)
+
+        service.showPages([makeUIPage()])
+        #expect(!service.isSignInRefused)
+        #expect(service.uiPages.count == 1)
+    }
+
+    @Test("another failure is no refused sign-in, and neither is a new home")
+    func otherFailureIsNoRefusedSignIn() {
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        service.pagesFailed(with: OpenAPIServiceError.unAuthorized)
+        service.pagesFailed(with: URLError(.timedOut))
+        #expect(!service.isSignInRefused)
+
+        service.pagesFailed(with: OpenAPIServiceError.unAuthorized)
+        service.clearForHomeSwitch()
+        #expect(!service.isSignInRefused)
     }
 
     // MARK: - Helpers

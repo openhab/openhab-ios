@@ -4088,12 +4088,12 @@ public enum Components {
             /// - Remark: Generated from `#/components/schemas/RootUIComponent/config`.
             public struct configPayload: Codable, Hashable, Sendable {
                 /// A container of undocumented properties.
-                public var additionalProperties: [String: OpenAPIRuntime.OpenAPIObjectContainer]
+                public var additionalProperties: OpenAPIRuntime.OpenAPIObjectContainer
                 /// Creates a new `configPayload`.
                 ///
                 /// - Parameters:
                 ///   - additionalProperties: A container of undocumented properties.
-                public init(additionalProperties: [String: OpenAPIRuntime.OpenAPIObjectContainer] = .init()) {
+                public init(additionalProperties: OpenAPIRuntime.OpenAPIObjectContainer = .init()) {
                     self.additionalProperties = additionalProperties
                 }
                 public init(from decoder: any Swift.Decoder) throws {
@@ -4132,7 +4132,7 @@ public enum Components {
             /// - Remark: Generated from `#/components/schemas/RootUIComponent/props`.
             public var props: Components.Schemas.ConfigDescriptionDTO?
             /// - Remark: Generated from `#/components/schemas/RootUIComponent/timestamp`.
-            public var timestamp: Foundation.Date?
+            public var timestamp: Swift.String?
             /// - Remark: Generated from `#/components/schemas/RootUIComponent/type`.
             public var _type: Swift.String?
             /// Creates a new `RootUIComponent`.
@@ -4153,7 +4153,7 @@ public enum Components {
                 uid: Swift.String? = nil,
                 tags: [Swift.String]? = nil,
                 props: Components.Schemas.ConfigDescriptionDTO? = nil,
-                timestamp: Foundation.Date? = nil,
+                timestamp: Swift.String? = nil,
                 _type: Swift.String? = nil
             ) {
                 self.component = component
@@ -4183,12 +4183,12 @@ public enum Components {
             /// - Remark: Generated from `#/components/schemas/UIComponent/config`.
             public struct configPayload: Codable, Hashable, Sendable {
                 /// A container of undocumented properties.
-                public var additionalProperties: [String: OpenAPIRuntime.OpenAPIObjectContainer]
+                public var additionalProperties: OpenAPIRuntime.OpenAPIObjectContainer
                 /// Creates a new `configPayload`.
                 ///
                 /// - Parameters:
                 ///   - additionalProperties: A container of undocumented properties.
-                public init(additionalProperties: [String: OpenAPIRuntime.OpenAPIObjectContainer] = .init()) {
+                public init(additionalProperties: OpenAPIRuntime.OpenAPIObjectContainer = .init()) {
                     self.additionalProperties = additionalProperties
                 }
                 public init(from decoder: any Swift.Decoder) throws {

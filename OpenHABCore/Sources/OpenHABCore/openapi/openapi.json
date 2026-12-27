@@ -9717,9 +9717,7 @@
           },
           "config": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object"
-            }
+            "additionalProperties": true
           },
           "slots": {
             "type": "object",
@@ -9744,8 +9742,7 @@
             "$ref": "#/components/schemas/ConfigDescriptionDTO"
           },
           "timestamp": {
-            "type": "string",
-            "format": "date-time"
+            "type": "string"
           },
           "type": {
             "type": "string"
@@ -9760,9 +9757,7 @@
           },
           "config": {
             "type": "object",
-            "additionalProperties": {
-              "type": "object"
-            }
+            "additionalProperties": true
           },
           "type": {
             "type": "string"

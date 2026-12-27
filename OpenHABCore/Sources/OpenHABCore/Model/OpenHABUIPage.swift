@@ -34,3 +34,36 @@ public struct OpenHABUIPage: Sendable {
         self.visibleTo = visibleTo
     }
 }
+
+extension OpenHABUIPage {
+    /// Nil for a component that is no page of the sidebar.
+    ///
+    /// `config` holds what the user saved in Main UI, with whatever type it has there: its form
+    /// saves an `order` as a string, its code editor what was typed, often a number.
+    init?(_ component: Components.Schemas.RootUIComponent, rootUrl: String) {
+        guard let uid = component.uid, !uid.isEmpty,
+              let config = component.config?.additionalProperties.value,
+              config["sidebar"] as? Bool == true
+        else { return nil }
+
+        var visibleTo: [String] = []
+        if let limit = config["visibleTo"] ?? nil {
+            // Left out if it cannot be read: showing the page to everyone would be wrong.
+            guard let entries = limit as? [Any?] else { return nil }
+            visibleTo = entries.compactMap { $0 as? String }
+            guard visibleTo.count == entries.count else { return nil }
+        }
+
+        self.init(
+            uid: uid,
+            label: config["label"] as? String ?? uid,
+            icon: config["icon"] as? String ?? "",
+            order: config["order"] as? Int ?? (config["order"] as? String).flatMap { Int($0) } ?? Self.defaultOrder,
+            // The Main UI SPA uses Framework7 history mode (pushState).
+            // browser-history-root is set to the server origin, so routes resolve
+            // as {rootUrl}/page/{uid} — no /ui/ prefix, no hash fragment.
+            url: "\(rootUrl.removeTrailingSlashes())/page/\(uid)",
+            visibleTo: visibleTo
+        )
+    }
+}

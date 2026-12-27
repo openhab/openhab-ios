@@ -406,12 +406,8 @@ public final class HTTPClient: NSObject, Sendable {
     private func performRequest<T>(request: URLRequest, type: SessionType = .data) async throws -> (T, URLResponse) {
         var request = request
 
-        let username = connectionConfiguration.username
-        let password = connectionConfiguration.password
-        let alwaysSendBasicAuth = connectionConfiguration.alwaysSendBasicAuth
-
-        if connectionConfiguration.isCloudConnection || alwaysSendBasicAuth, !username.isEmpty, !password.isEmpty {
-            request.setValue(basicAuthHeader(username: username, password: password), forHTTPHeaderField: "Authorization")
+        if let authorization = connectionConfiguration.preemptiveAuthorizationHeader(for: request.url) {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
 
         switch type {

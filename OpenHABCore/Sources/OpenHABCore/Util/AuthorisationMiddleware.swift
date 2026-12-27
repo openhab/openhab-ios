@@ -21,15 +21,9 @@ public func basicAuthHeader(username: String, password: String) -> String {
 }
 
 public struct AuthorisationMiddleware {
-    private let username: String
-    private let password: String
-    private let alwaysSendBasicAuth: Bool
     private let configuration: ConnectionConfiguration
 
     public init(configuration: ConnectionConfiguration) {
-        username = configuration.username
-        password = configuration.password
-        alwaysSendBasicAuth = configuration.alwaysSendBasicAuth
         self.configuration = configuration
     }
 }
@@ -42,8 +36,8 @@ extension AuthorisationMiddleware: ClientMiddleware {
                           next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)) async throws -> (HTTPResponse, HTTPBody?) {
         // Use a mutable copy of request
         var newRequest = request
-        if configuration.isCloudConnection || alwaysSendBasicAuth, !username.isEmpty, !password.isEmpty {
-            newRequest.headerFields[.authorization] = basicAuthHeader(username: username, password: password)
+        if let authorization = configuration.preemptiveAuthorizationHeader {
+            newRequest.headerFields[.authorization] = authorization
         }
         let (response, body) = try await next(newRequest, body, baseURL)
         return (response, body)

@@ -47,6 +47,9 @@ final class SimpleMJPEGPlayer {
 
         var request = URLRequest(url: url)
         request.setValue("multipart/x-mixed-replace", forHTTPHeaderField: "Accept")
+        if let authorization = config.preemptiveAuthorizationHeader(for: url) {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
 
         streamTask = httpClient?.session.dataTask(with: request)
         streamTask?.resume()

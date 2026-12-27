@@ -18,7 +18,7 @@ This is the IOS native client for openHAB.
 ### openHAB (Current)
 
 This is the primary openHAB app which contains the latest features and is updated regularly. This includes Apple Watch support, enhanced notifications, shortcuts and more.
-Requires at least iOS 18 and openHAB 2.x and later.
+Requires at least iOS 18 and openHAB 3.0 and later.
 
 <a href="https://itunes.apple.com/us/app/openhab/id6505005945"><img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download on the App Store"></a>
 
@@ -86,6 +86,7 @@ Example:
 
 This will be sent if the local or remote server challenges for authentication, or if "Always Send Credentials" is checked on.
 If using the openHAB cloud, these should be set to those login credentials.
+To use an [API token](https://www.openhab.org/docs/configuration/apitokens.html) for a direct connection to openHAB, enter it as the username and leave the password empty. The app then sends it with every request to the server.
 
 ### Application Settings
 

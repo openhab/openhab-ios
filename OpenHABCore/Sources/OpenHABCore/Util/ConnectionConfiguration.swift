@@ -139,10 +139,40 @@ public extension ConnectionConfiguration {
         !username.isEmpty && !password.isEmpty
     }
 
+    /// Whether the username holds an openHAB API token. openHAB takes one as the username of
+    /// Basic authentication, with an empty password, also when it does not allow Basic
+    /// authentication with a username and password. A cloud knows nothing of these tokens.
+    var hasAPIToken: Bool {
+        password.isEmpty && username.hasPrefix("oh.") && !isCloudConnection
+    }
+
+    /// The `Authorization` header to send to this connection's server without being asked, nil to
+    /// send none. The one place that decides this.
+    ///
+    /// Username and password only go out unasked to a cloud connection or if the user chose so:
+    /// openHAB answers 401 to a username and password it does not accept, also where it would have
+    /// let the request in without them.
+    var preemptiveAuthorizationHeader: String? {
+        guard hasAPIToken || (hasCredentials && (isCloudConnection || alwaysSendBasicAuth)) else { return nil }
+        return basicAuthHeader(username: username, password: password)
+    }
+
     /// Whether this connection is to an openHAB Cloud instance.
     /// Currently determined by the "openHAB Cloud Service" user preference (`supportsNotifications`).
     var isCloudConnection: Bool {
         supportsNotifications
+    }
+
+    /// `preemptiveAuthorizationHeader` for a request that may go to another server, such as an
+    /// image or a video: nil unless `requestURL` is on this connection's host. A cloud also serves
+    /// the user's openHAB from hosts below its own, e.g. home.myopenhab.org. A server elsewhere
+    /// that asks for credentials still gets them through the session's authentication challenge.
+    func preemptiveAuthorizationHeader(for requestURL: URL?) -> String? {
+        guard let host = URL(string: url)?.host()?.lowercased(),
+              let requestHost = requestURL?.host()?.lowercased(),
+              requestHost == host || (isCloudConnection && requestHost.hasSuffix(".\(host)"))
+        else { return nil }
+        return preemptiveAuthorizationHeader
     }
 }
 

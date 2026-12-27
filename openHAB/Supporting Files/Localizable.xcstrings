@@ -23301,6 +23301,65 @@
         }
       }
     },
+    "The server refused the sign-in, so the pages cannot be shown. Check the credentials in the connection settings." : {
+      "comment" : "Shown in the menu in place of the Main UI pages when the server answers 401.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat die Anmeldung abgelehnt, daher können die Seiten nicht angezeigt werden. Prüfe die Zugangsdaten in den Verbindungseinstellungen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server refused the sign-in, so the pages cannot be shown. Check the credentials in the connection settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor ha rechazado el inicio de sesión, por lo que no se pueden mostrar las páginas. Comprueba las credenciales en los ajustes de conexión."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Palvelin hylkäsi kirjautumisen, joten sivuja ei voida näyttää. Tarkista tunnukset yhteysasetuksista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a refusé la connexion, les pages ne peuvent donc pas être affichées. Vérifiez les identifiants dans les réglages de connexion."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server ha rifiutato l'accesso, quindi le pagine non possono essere mostrate. Controlla le credenziali nelle impostazioni di connessione."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveren avviste påloggingen, så sidene kan ikke vises. Kontroller legitimasjonen i tilkoblingsinnstillingene."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De server heeft de aanmelding geweigerd, dus de pagina's kunnen niet worden getoond. Controleer de inloggegevens in de verbindingsinstellingen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сервер отклонил вход, поэтому страницы не могут быть показаны. Проверьте учётные данные в настройках подключения."
+          }
+        }
+      }
+    },
     "The state of %@ is %@" : {
       "comment" : "Dialog shown when retrieving an item state. First placeholder is the item name, second is its state.",
       "localizations" : {

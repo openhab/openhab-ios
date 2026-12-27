@@ -33,6 +33,8 @@ struct UITestServerFixture: Decodable {
     let pages: [Page]?
     /// Sitemaps for the menu to list. The sitemap itself is still loaded from the active connection.
     let sitemaps: [Sitemap]?
+    /// Whether the server refuses the sign-in when asked for the pages.
+    let refusesSignIn: Bool?
 
     var menuSitemaps: [OpenHABSitemap] {
         (sitemaps ?? []).map { OpenHABSitemap(name: $0.name, icon: "", label: $0.label, link: "", page: nil) }
@@ -76,6 +78,9 @@ class MenuDataService {
     var sitemaps: [OpenHABSitemap] = []
     var uiTiles: [OpenHABUiTile] = []
     var uiPages: [OpenHABUIPage] = []
+    /// Whether the server refused the sign-in when last asked for the pages. The menu says so
+    /// instead of leaving them out without a word.
+    private(set) var isSignInRefused = false
     /// What `GET /rest/` said about the server. Nil until it has, and again after a home switch.
     var server: MainUIServer?
     /// The loads in progress, at most one per part: starting a load cancels the one before it.
@@ -145,11 +150,12 @@ class MenuDataService {
     #if DEBUG
 
     /// Stands in for what the server returns, so UI tests need no server.
-    func injectForUITest(server: MainUIServer, pages: [OpenHABUIPage], sitemaps: [OpenHABSitemap] = []) {
+    func injectForUITest(server: MainUIServer, pages: [OpenHABUIPage], sitemaps: [OpenHABSitemap] = [], isSignInRefused: Bool = false) {
         isUITestInjected = true
         self.server = server
         uiPages = pages
         self.sitemaps = sitemaps
+        self.isSignInRefused = isSignInRefused
     }
 
     #endif
@@ -179,6 +185,7 @@ class MenuDataService {
         sitemaps = []
         uiTiles = []
         uiPages = []
+        isSignInRefused = false
     }
 
     /// Call on home switch: cancels the loads and clears the data.
@@ -264,30 +271,41 @@ class MenuDataService {
             apply: { self.sitemaps = $0 }
         )
         start(.tiles, fetch: { try await service.getUITiles() }, apply: { self.uiTiles = $0 })
-        start(.pages, fetch: { try await service.getUIPages(rootUrl: rootUrl) }, apply: { self.uiPages = $0 })
+        start(.pages, fetch: { try await service.getUIPages(rootUrl: rootUrl) }, apply: showPages, failed: pagesFailed)
+    }
+
+    func showPages(_ pages: [OpenHABUIPage]) {
+        uiPages = pages
+        isSignInRefused = false
+    }
+
+    func pagesFailed(with error: any Error) {
+        isSignInRefused = if case OpenAPIServiceError.unAuthorized = error { true } else { false }
     }
 
     /// Runs one part's fetch in its own task and hands the result to `apply`. A part that failed
-    /// leaves what the menu has.
+    /// leaves what the menu has and hands the error to `failed`.
     private func start<Value>(_ part: LoadPart,
                               fetch: @escaping @MainActor () async throws -> Value,
-                              apply: @escaping @MainActor (Value) -> Void) {
+                              apply: @escaping @MainActor (Value) -> Void,
+                              failed: @escaping @MainActor (any Error) -> Void = { _ in }) {
         loadTasks[part]?.cancel()
         loadTasks[part] = Task {
-            let value: Value?
+            let result: Result<Value, any Error>
             do {
-                value = try await fetch()
+                result = try await .success(fetch())
             } catch {
-                Logger.drawerView.error("Failed to fetch \(String(describing: part)): \(error.localizedDescription)")
-                value = nil
+                Logger.drawerView.error("Failed to fetch \(String(describing: part)): \(String(describing: error))")
+                result = .failure(error)
             }
             // Critical section: from the last cancellation check to handing over the data there is
             // no suspension point, and this class is on the main actor, so no other load can run in
             // between. A cancelled load never reaches the menu, and the one that replaced it, or
             // the reset that cancelled it, owns `loadTasks[part]`.
             guard !Task.isCancelled else { return }
-            if let value {
-                apply(value)
+            switch result {
+            case let .success(value): apply(value)
+            case let .failure(error): failed(error)
             }
             loadTasks[part] = nil
         }

@@ -195,6 +195,25 @@ final class ToolbarMenuEntryUITests: XCTestCase {
         choose(aboutRow, named: "About")
     }
 
+    /// Without this the pages would be missing without a word.
+    func testMenuSaysThatTheServerRefusedTheSignIn() {
+        app.launchEnvironment["UITestServer"] = """
+        {"version":"5.0.0","endpoints":["items"],"refusesSignIn":true}
+        """
+        launch()
+        app.buttons["HamburgerButton"].tap()
+        XCTAssertTrue(homeRow.waitForExistence(timeout: 5), "The menu opens from its button")
+
+        let symbol = app.buttons["PagesSignInRefused"]
+        XCTAssertTrue(symbol.waitForExistence(timeout: 5), "The menu shows that the sign-in was refused")
+        XCTAssertGreaterThanOrEqual(symbol.frame.minY, homeRow.frame.maxY - 1, "It takes the place of the pages, below Home")
+
+        symbol.tap()
+        let explanation = app.staticTexts["PagesSignInRefusedExplanation"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5), "Tapping the symbol explains it")
+        XCTAssertTrue(explanation.label.contains("refused the sign-in"), "It says what happened: '\(explanation.label)'")
+    }
+
     /// The settings open over the menu, which stays.
     func testAppSettingsEntryShowsSomething() {
         launch()

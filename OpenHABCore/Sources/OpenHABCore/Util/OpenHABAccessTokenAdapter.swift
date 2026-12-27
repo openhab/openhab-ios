@@ -19,37 +19,16 @@ public final class OpenHABAccessTokenAdapter {
         self.connectionConfiguration = connectionConfiguration
     }
 
-    public func adapt(_ urlRequest: URLRequest) throws -> URLRequest {
-        guard let connectionConfiguration else { return urlRequest }
-        guard connectionConfiguration.alwaysSendBasicAuth || connectionConfiguration.isCloudConnection else {
-            // The user did not choose for the credentials to be sent with every request.
-            return urlRequest
-        }
-
-        let user = connectionConfiguration.username
-        let password = connectionConfiguration.password
-        guard !user.isEmpty, !password.isEmpty else {
-            // In order to set the credentials on the `URLRequestt`, both username and password must be set up.
-            return urlRequest
-        }
-
+    public func adapt(_ urlRequest: URLRequest) -> URLRequest {
+        guard let authorization = connectionConfiguration?.preemptiveAuthorizationHeader(for: urlRequest.url) else { return urlRequest }
         var urlRequest = urlRequest
-
-        // We are handling URLRequests here, so we need to set the header fields
-        // to the request object with String and cannot use the type safe way of HTTPRequest
-        // like request.headerFields[.authorization] = basicAuthHeader()
-        // TODO: revert this!!
-        urlRequest.setValue(basicAuthHeader(username: user, password: password), forHTTPHeaderField: "Authorization")
+        urlRequest.setValue(authorization, forHTTPHeaderField: "Authorization")
         return urlRequest
     }
 }
 
 extension OpenHABAccessTokenAdapter: ImageDownloadRequestModifier {
     public func modified(for request: URLRequest) -> URLRequest? {
-        do {
-            return try adapt(request)
-        } catch {
-            return request
-        }
+        adapt(request)
     }
 }
