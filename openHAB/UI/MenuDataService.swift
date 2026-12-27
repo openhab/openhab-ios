@@ -279,16 +279,22 @@ class MenuDataService {
         isSignInRefused = false
     }
 
+    /// A refused sign-in empties the pages: the server no longer shows them to this user, so the
+    /// menu must not either. Any other failure leaves what the menu has.
+    ///
+    /// Only the load of the active connection gets here: `load(from:)` is only called with it,
+    /// and a change of connection cancels the load before, which then never reaches the menu.
     func pagesFailed(with error: any Error) {
-        isSignInRefused = if case OpenAPIServiceError.unAuthorized = error {
-            true
-        } else {
-            false
+        guard case OpenAPIServiceError.unAuthorized = error else {
+            isSignInRefused = false
+            return
         }
+        uiPages = []
+        isSignInRefused = true
     }
 
     /// Runs one part's fetch in its own task and hands the result to `apply`. A part that failed
-    /// leaves what the menu has and hands the error to `failed`.
+    /// hands the error to `failed`, which by default leaves what the menu has.
     private func start<Value>(_ part: LoadPart,
                               fetch: @escaping @MainActor () async throws -> Value,
                               apply: @escaping @MainActor (Value) -> Void,

@@ -212,6 +212,11 @@ final class ToolbarMenuEntryUITests: XCTestCase {
         let explanation = app.staticTexts["PagesSignInRefusedExplanation"]
         XCTAssertTrue(explanation.waitForExistence(timeout: 5), "Tapping the symbol explains it")
         XCTAssertTrue(explanation.label.contains("refused the sign-in"), "It says what happened: '\(explanation.label)'")
+        XCTAssertFalse(
+            explanation.frame.intersects(symbol.frame),
+            "The explanation \(explanation.frame) does not cover the symbol \(symbol.frame) it belongs to"
+        )
+        XCTAssertGreaterThanOrEqual(explanation.frame.minY, symbol.frame.maxY - 1, "The explanation is below the symbol")
     }
 
     /// The settings open over the menu, which stays.

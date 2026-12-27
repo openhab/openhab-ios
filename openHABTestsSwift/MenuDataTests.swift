@@ -272,6 +272,21 @@ struct MenuDataTests {
         #expect(service.uiPages.count == 1)
     }
 
+    /// The server no longer shows them to this user, e.g. after the credentials were removed.
+    @Test("a refused sign-in empties the pages, another failure keeps them")
+    func refusedSignInEmptiesPages() {
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        service.showPages([makeUIPage()])
+
+        service.pagesFailed(with: URLError(.timedOut))
+        #expect(service.uiPages.count == 1)
+        #expect(!service.isSignInRefused)
+
+        service.pagesFailed(with: OpenAPIServiceError.unAuthorized)
+        #expect(service.uiPages.isEmpty)
+        #expect(service.isSignInRefused)
+    }
+
     @Test("another failure is no refused sign-in, and neither is a new home")
     func otherFailureIsNoRefusedSignIn() {
         let service = MenuDataService(networkTracker: NetworkTracker())

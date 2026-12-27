@@ -159,7 +159,8 @@ private struct SignInRefusedSymbol: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(explanation))
         .accessibilityIdentifier("PagesSignInRefused")
-        .popover(isPresented: $showsExplanation) {
+        // Below the symbol, so that the popup does not cover what it explains.
+        .popover(isPresented: $showsExplanation, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             Text(explanation)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
