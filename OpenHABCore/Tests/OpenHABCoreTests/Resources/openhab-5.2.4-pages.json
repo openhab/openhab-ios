@@ -1,0 +1,78 @@
+[
+  {
+    "editable": true,
+    "uid": "second",
+    "tags": [],
+    "props": {
+      "parameters": [],
+      "parameterGroups": []
+    },
+    "timestamp": "2026-12-27T19:36:24.222+0100",
+    "component": "oh-layout-page",
+    "config": {
+      "label": "Second",
+      "sidebar": true,
+      "order": 20.0,
+      "icon": "f7:house"
+    },
+    "slots": {
+      "default": [
+        {
+          "component": "oh-block",
+          "config": {
+            "title": "Block"
+          },
+          "slots": {
+            "default": []
+          }
+        }
+      ]
+    }
+  },
+  {
+    "editable": true,
+    "uid": "first",
+    "tags": [],
+    "props": {
+      "parameters": [],
+      "parameterGroups": []
+    },
+    "timestamp": "2026-12-27T19:36:24.206+0100",
+    "component": "oh-layout-page",
+    "config": {
+      "label": "First",
+      "sidebar": true,
+      "order": "10"
+    }
+  },
+  {
+    "editable": true,
+    "uid": "hidden",
+    "tags": [],
+    "props": {
+      "parameters": [],
+      "parameterGroups": []
+    },
+    "timestamp": "2026-12-27T19:36:24.254+0100",
+    "component": "oh-layout-page",
+    "config": {
+      "label": "Hidden",
+      "sidebar": false
+    }
+  },
+  {
+    "editable": true,
+    "uid": "last",
+    "tags": [],
+    "props": {
+      "parameters": [],
+      "parameterGroups": []
+    },
+    "timestamp": "2026-12-27T19:36:24.238+0100",
+    "component": "oh-layout-page",
+    "config": {
+      "label": "Last, no order",
+      "sidebar": true
+    }
+  }
+]
