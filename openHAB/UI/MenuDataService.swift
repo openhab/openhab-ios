@@ -280,7 +280,11 @@ class MenuDataService {
     }
 
     func pagesFailed(with error: any Error) {
-        isSignInRefused = if case OpenAPIServiceError.unAuthorized = error { true } else { false }
+        isSignInRefused = if case OpenAPIServiceError.unAuthorized = error {
+            true
+        } else {
+            false
+        }
     }
 
     /// Runs one part's fetch in its own task and hands the result to `apply`. A part that failed

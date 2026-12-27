@@ -72,6 +72,22 @@ struct OpenAPIServiceUIPagesTests {
         #expect(pages.map(\.order) == [5, 50, OpenHABUIPage.defaultOrder, OpenHABUIPage.defaultOrder])
     }
 
+    /// openHAB 5.2.4 sends an order saved as the number 20 as `20.0`.
+    @Test("Reads an order sent as a decimal number")
+    func decimalOrder() async throws {
+        let pages = try await pages(answering: """
+        [
+          {"uid":"late","config":{"sidebar":true,"order":30.0}},
+          {"uid":"decimal","config":{"sidebar":true,"order":20.0}},
+          {"uid":"fraction","config":{"sidebar":true,"order":21.7}},
+          {"uid":"text","config":{"sidebar":true,"order":"25.0"}},
+          {"uid":"first","config":{"sidebar":true,"order":"10"}}
+        ]
+        """)
+        #expect(pages.map(\.uid) == ["first", "decimal", "fraction", "text", "late"])
+        #expect(pages.map(\.order) == [10, 20, 21, 25, 30])
+    }
+
     @Test("Leaves out a page whose limit it cannot read, and only that one")
     func unreadableLimit() async throws {
         let pages = try await pages(answering: """
