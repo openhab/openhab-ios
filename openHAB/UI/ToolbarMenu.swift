@@ -134,10 +134,10 @@ struct SectionToggleHeader: View {
     }
 }
 
-/// Takes the place of the pages when the server refused the sign-in for them. A symbol, which says
-/// in a popup what it means when tapped.
-private struct SignInRefusedSymbol: View {
-    let size: CGFloat
+/// Takes the place of Home and the pages when the server refused the sign-in for them. A row like
+/// the others, which says in a popup what it means when tapped.
+private struct SignInRefusedRow: View {
+    let iconWidth: CGFloat
     @State private var showsExplanation = false
 
     private let explanation: LocalizedStringKey =
@@ -147,19 +147,24 @@ private struct SignInRefusedSymbol: View {
         Button {
             showsExplanation = true
         } label: {
-            Image(systemSymbol: .lockTrianglebadgeExclamationmark)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .foregroundStyle(.orange)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                Image(systemSymbol: .lockTrianglebadgeExclamationmark)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: iconWidth, height: iconWidth)
+                    .foregroundStyle(.orange)
+                Text("Access problem", comment: "A row of the menu, in place of Home and the Main UI pages, when the server answers 401. Tapping it explains more.")
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(explanation))
+        .accessibilityHint(Text(explanation))
         .accessibilityIdentifier("PagesSignInRefused")
-        // Below the symbol, so that the popup does not cover what it explains.
+        // Below the row, so that the popup does not cover what it explains.
         .popover(isPresented: $showsExplanation, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             Text(explanation)
                 .font(.callout)
@@ -459,18 +464,23 @@ extension ToolbarMenu {
     @ViewBuilder
     private func mainUIMenu() -> some View {
         let homeRoute = Self.mainUIHomeRoute
-        menuRow(
-            icon: AnyView(Image("openHABIcon").resizable()),
-            label: String(localized: "Home"),
-            accessibilityId: "Home"
-        ) {
-            select(.webview)
+        let isSignInRefused = menuData.isSignInRefused && menuData.uiPages.isEmpty
+        if isSignInRefused {
+            SignInRefusedRow(iconWidth: iconWidth)
+        } else {
+            menuRow(
+                icon: AnyView(Image("openHABIcon").resizable()),
+                label: String(localized: "Home"),
+                accessibilityId: "Home"
+            ) {
+                select(.webview)
+            }
+            .background(currentRowBackground(currentMainUIRoute == homeRoute))
         }
-        .background(currentRowBackground(currentMainUIRoute == homeRoute))
-        if menuData.isLoading, menuData.uiPages.isEmpty {
+        if isSignInRefused {
+            EmptyView()
+        } else if menuData.isLoading, menuData.uiPages.isEmpty {
             loadingRow(label: String(localized: "Pages"))
-        } else if menuData.isSignInRefused, menuData.uiPages.isEmpty {
-            SignInRefusedSymbol(size: iconWidth)
         } else {
             ForEach(MainUIMenu.pinnedPages(menuData.uiPages, access: access), id: \.uid) { page in
                 let route = "/page/\(page.uid)"

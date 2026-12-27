@@ -202,11 +202,10 @@ final class ToolbarMenuEntryUITests: XCTestCase {
         """
         launch()
         app.buttons["HamburgerButton"].tap()
-        XCTAssertTrue(homeRow.waitForExistence(timeout: 5), "The menu opens from its button")
-
         let symbol = app.buttons["PagesSignInRefused"]
         XCTAssertTrue(symbol.waitForExistence(timeout: 5), "The menu shows that the sign-in was refused")
-        XCTAssertGreaterThanOrEqual(symbol.frame.minY, homeRow.frame.maxY - 1, "It takes the place of the pages, below Home")
+        XCTAssertEqual(symbol.label, "Access problem", "The row says what it is about")
+        XCTAssertFalse(homeRow.exists, "It takes the place of Home and of the pages")
 
         symbol.tap()
         let explanation = app.staticTexts["PagesSignInRefusedExplanation"]

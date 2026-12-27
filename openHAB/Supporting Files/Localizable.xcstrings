@@ -825,6 +825,59 @@
         }
       }
     },
+    "Access problem" : {
+      "comment" : "A row of the menu, in place of Home and the Main UI pages, when the server answers 401. Tapping it explains more.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zugriffsproblem"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Problema de acceso"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Käyttöoikeusongelma"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Problème d’accès"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Problema di accesso"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tilgangsproblem"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Toegangsprobleem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Проблема с доступом"
+          }
+        }
+      }
+    },
     "Action" : {
       "comment" : "Parameter title for an action in app intents.",
       "localizations" : {
