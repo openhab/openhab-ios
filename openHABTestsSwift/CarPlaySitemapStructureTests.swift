@@ -260,8 +260,9 @@ struct CarPlaySitemapStructureTests {
     func droppingAllGroupsClearsHeaderButtonsAndSubscription() throws {
         let service = try service()
         defer { delegate.streamTask?.cancel() }
-        delegate.updateTemplate(page: page(widgets: [groupWidget(id: "g1", icon: "light")]), service: service)
-        delegate.updateTemplate(page: page(widgets: [switchWidget(id: "s", label: "S")]), service: service)
+        let grouped = page(widgets: [groupWidget(id: "g1", icon: "light"), groupWidget(id: "g2", icon: "light")])
+        delegate.updateTemplate(page: grouped, service: service)
+        delegate.updateTemplate(page: page(widgets: [numberWidget(id: "n", state: "1")]), service: service)
 
         #expect(delegate.currentLayout == .list)
         #expect(delegate.headerButtonIds.isEmpty)

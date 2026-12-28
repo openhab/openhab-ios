@@ -169,7 +169,7 @@ extension CarPlaySceneDelegate {
             version: connection.version,
             icon: name,
             state: includeState ? Self.quantisedIconState(widget) : nil,
-            // One cached icon serves both row and header sizes.
+            // One cached icon serves row, header and grid sizes.
             iconType: .svg,
             iconColor: widget.iconColor,
             staticIcon: widget.staticIcon
@@ -186,10 +186,7 @@ extension CarPlaySceneDelegate {
 
     /// Fetches what isn't cached, then re-renders.
     @MainActor
-    func fetchRemoteIcons(for widgets: [OpenHABWidget],
-                          groupIds: Set<String>,
-                          page: OpenHABPage,
-                          service: OpenAPIService) {
+    func fetchRemoteIcons(for widgets: [OpenHABWidget], groupIds: Set<String>) {
         guard let connection = currentConnection else { return }
 
         var wanted: Set<String> = []
@@ -207,7 +204,7 @@ extension CarPlaySceneDelegate {
         activeIconKeys = wanted
         guard !urls.isEmpty else { return }
 
-        let pixelSize = (rowIconPointSize * carDisplayScale).rounded()
+        let pixelSize = (max(rowIconPointSize, gridIconPointSize) * carDisplayScale).rounded()
         for url in urls {
             pendingIconURLs.insert(url.absoluteString)
         }
@@ -223,12 +220,17 @@ extension CarPlaySceneDelegate {
                     Logger.carPlay.warning("CarPlay icon fetch failed: \(url.absoluteString, privacy: .public)")
                     return
                 }
-                cacheIcon(image, for: url.absoluteString)
-                // Identity, not id: a refresh keeps the id but replaces the page.
-                guard currentPage === page else { return }
-                updateTemplate(page: page, service: service)
+                showLoadedIcon(image, for: url.absoluteString)
             }
         }
+    }
+
+    /// Draws the page on screen now; a refresh may have replaced it while the icon loaded.
+    @MainActor
+    func showLoadedIcon(_ image: UIImage, for key: String) {
+        cacheIcon(image, for: key)
+        guard let page = currentPage, let service = currentService else { return }
+        updateTemplate(page: page, service: service)
     }
 
     func placeholderButtonImage() -> UIImage {

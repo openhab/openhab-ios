@@ -26,6 +26,7 @@ enum StreamOutcome {
 }
 
 enum CarPlayLayout {
+    case grid
     case list
     case groupedList
     case tabBar
@@ -94,6 +95,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     static let iconCacheLimit = 120
     static let iconRetryInterval: TimeInterval = 60
+    static let gridTapInterval: TimeInterval = 1
 
     static let onOffMappings = [
         OpenHABWidgetMapping(command: "ON", label: String(localized: "carplay_on")),
@@ -122,6 +124,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var isLongPolling = false
     var sessionConfiguration: CPSessionConfiguration?
     var currentListTemplate: CPListTemplate?
+    var renderedGrid: RenderedGrid?
+    /// When each grid button last sent a command.
+    var gridTaps: [String: Date] = [:]
     var activeGroupId: String?
     var currentLayout: CarPlayLayout?
     /// Updated in place; reassigning redraws the list.
@@ -238,6 +243,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func resetRenderState() {
         currentLayout = nil
         currentListTemplate = nil
+        renderedGrid = nil
         currentTabBarTemplate = nil
         groupTemplates.removeAll()
         currentGroupIds.removeAll()
@@ -404,7 +410,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Keeps the last known state if the connection drops.
     @MainActor
     func showUnreachableIfEmpty() {
-        guard currentListTemplate == nil, currentTabBarTemplate == nil else { return }
+        guard currentListTemplate == nil, currentTabBarTemplate == nil, renderedGrid == nil else { return }
         interfaceController?.setRootTemplate(
             placeholderTemplate(message: String(localized: "carplay_unreachable")),
             animated: false, completion: nil

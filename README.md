@@ -246,9 +246,10 @@ Each home can have its own CarPlay sitemap.
 
 ### What you'll see
 
-- Switches, dimmers, setpoints, selections, rollershutters and text items show up. Other elements widgets will be ignored.
-- Tap a row to view/control it.
-- Put items inside a `Text` item to group them. Groups with icons show as buttons across the top (iOS 26 and later), otherwise as tabs. Omit groups to have the sitemaps render as one simple list.
+- Switches, dimmers, setpoints, selections, rollershutters and text items show up. Other widgets are ignored.
+- A sitemap with only simple switches or push buttons (8 or fewer, no groups) shows as big buttons. One tap and it's done.
+- Anything else shows as a list. Tap a row to view/control it.
+- Put items inside a `Text` item to group them. Groups with icons show as buttons across the top (iOS 26 and later), otherwise as tabs. If everything is in a single group, it shows as one simple list.
 
 ### Tips
 
@@ -304,6 +305,16 @@ sitemap car_list label="CarPlay List" {
     Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
     Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
     Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+}
+```
+
+Big buttons, one tap each:
+
+```
+sitemap car_buttons label="CarPlay Buttons" {
+    Switch item=Porch_Light label="Porch" icon="light"
+    Switch item=Office_Light label="Office" icon="light"
+    Switch item=Coffee_Maker label="Coffee" icon="poweroutlet"
 }
 ```
 

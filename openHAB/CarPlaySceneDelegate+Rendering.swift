@@ -43,7 +43,12 @@ extension CarPlaySceneDelegate {
                 source: nil,
                 sections: rootSections
             )] + groups
-        let layout: CarPlayLayout = if groups.isEmpty {
+        // A lone group needs no tab; its rows are the list.
+        let onlyGroup = all.count == 1 ? all.first : nil
+        let rootWidgets = rootSections.flatMap(\.widgets)
+        let layout: CarPlayLayout = if groups.isEmpty, Self.fitsGrid(rootWidgets) {
+            .grid
+        } else if groups.isEmpty || onlyGroup != nil {
             .list
         } else if #available(iOS 26.0, *), anyGroupHasIcon(all) {
             .groupedList
@@ -57,10 +62,14 @@ extension CarPlaySceneDelegate {
         }
 
         switch layout {
-        case .list:
+        case .grid:
             activeGroupId = nil
             repointSubscription(to: Self.defaultGroupId)
-            renderList(sections: rootSections, service: service)
+            renderGrid(rootWidgets, pageTitle: page.title, service: service)
+        case .list:
+            activeGroupId = nil
+            repointSubscription(to: onlyGroup?.id ?? Self.defaultGroupId)
+            renderList(sections: onlyGroup?.sections ?? rootSections, service: service)
         case .groupedList:
             if #available(iOS 26.0, *) {
                 renderGroupedList(groups: all, service: service)
@@ -71,12 +80,7 @@ extension CarPlaySceneDelegate {
 
         refreshDetailTemplate()
         syncRootStream(groups: groups)
-        fetchRemoteIcons(
-            for: candidates + groups.flatMap(\.widgets),
-            groupIds: promoted,
-            page: page,
-            service: service
-        )
+        fetchRemoteIcons(for: candidates + groups.flatMap(\.widgets), groupIds: promoted)
     }
 
     /// One section per frame, plus unheaded runs for widgets outside any.
@@ -390,10 +394,11 @@ extension CarPlaySceneDelegate {
 
     @MainActor
     func rowImageKey(for widget: OpenHABWidget) -> String {
-        guard let url = iconURL(name: widget.icon, widget: widget)?.absoluteString else {
+        // Until its icon loads, the widget shows a symbol that follows its state.
+        guard let url = iconURL(name: widget.icon, widget: widget)?.absoluteString, iconCache[url] != nil else {
             return "symbol:\(widget.icon):\(widget.displayState.isOn)"
         }
-        return "\(url)|\(iconCache[url] != nil)"
+        return url
     }
 
     /// Updates the on-screen row in place when its kind is unchanged.
