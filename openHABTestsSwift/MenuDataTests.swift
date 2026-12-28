@@ -103,6 +103,32 @@ struct ConnectionSymbolTests {
 @Suite("MenuDataService")
 @MainActor
 struct MenuDataTests {
+    /// A source that answers what the test gives it.
+    private final class StubSource: MenuDataSource {
+        var pages: [OpenHABUIPage] = []
+        var sitemaps: [OpenHABSitemap] = []
+        var refusesSignIn = false
+
+        func fetchServer() -> MainUIServer {
+            MainUIServer(version: OpenHABVersion(major: 5, minor: 2), endpoints: ["items"])
+        }
+
+        func fetchSitemaps() -> [OpenHABSitemap] {
+            sitemaps
+        }
+
+        func fetchTiles() -> [OpenHABUiTile] {
+            [OpenHABUiTile(name: "Tile", url: "/ui/tile", imageUrl: "")]
+        }
+
+        func fetchPages() throws -> [OpenHABUIPage] {
+            if refusesSignIn {
+                throw OpenAPIServiceError.unAuthorized
+            }
+            return pages
+        }
+    }
+
     // MARK: - Sitemap filtering
 
     @Test("Filters out _default sitemap when others exist")
@@ -306,6 +332,64 @@ struct MenuDataTests {
 
         service.failed(.server, with: OpenAPIServiceError.unAuthorized)
         #expect(service.server == server)
+    }
+
+    // MARK: - Source
+
+    @Test("loads every part of the menu from the source it is pinned to, without a connection")
+    func loadsFromPinnedSource() async {
+        let source = StubSource()
+        source.pages = [makeUIPage()]
+        source.sitemaps = [makeSitemap(name: "b", label: "B"), makeSitemap(name: "a", label: "A")]
+        let service = MenuDataService(networkTracker: NetworkTracker())
+
+        service.pin(source)
+        await service.reload()
+
+        #expect(service.server == source.fetchServer())
+        #expect(service.uiPages.map(\.uid) == ["page1"])
+        #expect(service.uiTiles.map(\.name) == ["Tile"])
+        #expect(Set(service.sitemaps.map(\.name)) == ["a", "b"])
+        #expect(!service.isLoading)
+    }
+
+    /// The way of a real server: the source throws, and the service decides what that means.
+    @Test("a source that refuses the sign-in empties the pages and says so")
+    func sourceRefusesSignIn() async {
+        let source = StubSource()
+        source.pages = [makeUIPage()]
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        service.pin(source)
+        await service.reload()
+        #expect(service.uiPages.count == 1)
+
+        source.refusesSignIn = true
+        await service.reload()
+        #expect(service.uiPages.isEmpty)
+        #expect(service.signInRefusedParts == [.pages])
+
+        source.refusesSignIn = false
+        await service.reload()
+        #expect(service.uiPages.count == 1)
+        #expect(!service.isSignInRefused(for: .pages))
+    }
+
+    @Test("a pinned source fills the menu again after a home switch and a reset")
+    func pinnedSourceRefillsAfterReset() async {
+        let source = StubSource()
+        source.pages = [makeUIPage()]
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        service.pin(source)
+        await service.reload()
+
+        service.clearForHomeSwitch()
+        #expect(service.uiPages.isEmpty)
+        await service.reload()
+        #expect(service.uiPages.count == 1)
+
+        service.clearAndReload()
+        await service.reload()
+        #expect(service.uiPages.count == 1)
     }
 
     // MARK: - Helpers

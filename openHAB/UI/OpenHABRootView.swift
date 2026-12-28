@@ -410,12 +410,7 @@ struct OpenHABRootView: View {
                 }
                 if let json = env["UITestServer"],
                    let server = UITestServerFixture(json: json) {
-                    menuData.injectForUITest(
-                        server: server.server,
-                        pages: server.menuPages,
-                        sitemaps: server.menuSitemaps,
-                        signInRefused: server.refusesSignIn == true ? [.pages, .sitemaps, .tiles] : []
-                    )
+                    menuData.pin(UITestMenuDataSource(fixture: server))
                 }
                 #endif
                 ImageDownloader.default.authenticationChallengeResponder = networkService
