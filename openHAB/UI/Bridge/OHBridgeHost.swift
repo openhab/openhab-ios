@@ -22,6 +22,7 @@ enum OHBridgeEvent {
     case navbarState(OHBridgeNavbarState)
     case menuState(OHBridgeMenuState)
     case authState(OHBridgeAuthState)
+    case voiceLevel(Double)
 }
 
 /// The host end of the bridge to Main UI: installs it in a web view, checks and decodes what the
@@ -192,7 +193,10 @@ final class OHBridgeHost {
             Logger.viewController.error("OHBridge: unreadable message")
             return
         }
-        Logger.viewController.info("OHBridge: received \(header.type, privacy: .public)")
+        // voice.level comes 15 times a second.
+        if header.type != "voice.level" {
+            Logger.viewController.info("OHBridge: received \(header.type, privacy: .public)")
+        }
         do {
             switch header.type {
             case "reply":
@@ -213,6 +217,8 @@ final class OHBridgeHost {
                 try onEvent?(.menuState(decoder.decode(OHBridgeIncoming<OHBridgeMenuState>.self, from: data).payload))
             case "auth.state":
                 try onEvent?(.authState(decoder.decode(OHBridgeIncoming<OHBridgeAuthState>.self, from: data).payload))
+            case "voice.level":
+                try onEvent?(.voiceLevel(decoder.decode(OHBridgeIncoming<OHBridgeVoiceLevel>.self, from: data).payload.level))
             case "auth.getCredentials":
                 guard let id = header.id else { return }
                 deliver(type: "reply", replyTo: id, payload: OHBridgeCredentialsReply(result: fromConnection ? credentials?() : nil))

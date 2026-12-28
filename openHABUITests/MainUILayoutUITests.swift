@@ -181,7 +181,7 @@ final class MainUILayoutUITests: XCTestCase {
 
     // MARK: - Launch helpers
 
-    private func launchInWebviewMode(html: String? = nil, js: String? = nil, navbarItems: Bool = false) {
+    private func launchInWebviewMode(html: String? = nil, js: String? = nil, navbarItems: Bool = false, navbarItemsJSON: String? = nil) {
         app.launchEnvironment["UITestWebViewMode"] = "1"
         // Always inject at least a placeholder so the webView has stable content
         // and loadWebView cannot race against injected state.
@@ -193,6 +193,9 @@ final class MainUILayoutUITests: XCTestCase {
         if navbarItems {
             app.launchEnvironment["UITestWebViewNavbarItems"] =
                 #"[{"label":"Menu","id":"menu"}]"#
+        }
+        if let navbarItemsJSON {
+            app.launchEnvironment["UITestWebViewNavbarItems"] = navbarItemsJSON
         }
         app.launch()
     }
@@ -383,6 +386,30 @@ final class MainUILayoutUITests: XCTestCase {
                 menuBtn.frame.maxY,
                 120,
                 "Proxy button must be in the native menuBar area (top 120pt of screen)"
+            )
+        }
+    }
+
+    /// Main UI's voice button is drawn in the bar while the voice dialog listens, and can be tapped.
+    func testVoiceButtonAppearsInTheBar() {
+        launchInWebviewMode(navbarItemsJSON: #"[{"label":"Voice","id":"voice","voice":"listening"}]"#)
+        let voice = app.buttons.matching(identifier: "NavbarProxyButton-Voice").firstMatch
+        XCTAssertTrue(voice.waitForExistence(timeout: 8), "The voice button must be in the bar")
+        XCTAssertLessThan(voice.frame.maxY, 120, "The voice button must be in the top bar")
+        XCTAssertTrue(voice.isHittable)
+    }
+
+    /// The bar keeps a button once drawn, so the voice button must follow a new state on its own.
+    func testVoiceButtonFollowsTheVoiceDialog() {
+        launchInWebviewMode(navbarItemsJSON: #"[{"label":"Voice","id":"voice","voice":"listening>offline"}]"#)
+        let voice = app.buttons.matching(identifier: "NavbarProxyButton-Voice").firstMatch
+        XCTAssertTrue(voice.waitForExistence(timeout: 8), "The voice button must be in the bar")
+        // The app sends a new state every 5 seconds.
+        for state in ["Listening", "Offline"] {
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "value == %@", state), evaluatedWith: voice)], timeout: 6),
+                .completed,
+                "The voice button must show \(state)"
             )
         }
     }

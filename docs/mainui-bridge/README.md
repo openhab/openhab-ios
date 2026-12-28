@@ -102,6 +102,7 @@ doesn't know.
 | `theme`, `darkMode` | Theme to start with if the user hasn't picked one in Main UI. |
 | `initialHistory`, `initialProps` | Pages to put back, oldest first, and what each was opened with (`deep`, `defineVars`, as objects). Main UI opens the last one, with the others behind it for Back. |
 | `layout` | How much of the page the app's bars cover, so Main UI leaves room from the start. `navbarHeight` is the height of the app's top bar over the page: iOS lays its bar over the web view and sends `44`. An app whose bar sits above the web view sends `0`, for example Android with `{ insets: { top: 0, bottom: 0 }, navbarHeight: 0 }`. Main UI then leaves no room for the bar, and the app shows the page title. |
+| `autoplay` | The app plays and records audio without a touch in the page first. Main UI then starts voice when the page loads instead of waiting for a touch, which never comes when the user only uses the app's bar. iOS sends `true`. iOS mutes the microphone of a page it keeps for another home while that home is not on screen. |
 
 `features` can hold:
 
@@ -124,9 +125,10 @@ doesn't know.
 | `ui.hello` | `impl`, `version?`, `accepted`, `features` | Sent once per page load, when the first page is on screen. Says whether this is Main UI (`mainui`), the shim (`shim`) or another page (`other`), and which of the app's offers Main UI took. |
 | `connection.state` | `sseConnected` | Main UI's live updates from the server connected or dropped. The app shows or hides its "connecting" indicator. |
 | `nav.changed` | `path`, `history`, `props?`, `modal` | Sent after every page change, and when something opens or closes on top of the page. The app keeps `history` to put the user back later. `modal` is true while a popup, sheet, popover, dialog, action sheet or expanded card is open; back closes it first. |
-| `navbar.state` | `title`, `titleInContent`, `hidden`, `noNavbar?`, `back`, `leading`, `trailing` | Everything the app needs to draw the page's top bar. Sent again whenever it changes. `hidden` means the bar should be out of sight: the page scrolled it away, or a popup, an expanded card or an open search covers it. `noNavbar` is sent, as `true`, for a page made without a navbar (`hideNavbar`, kiosk mode): the app may hide its own bar too. |
+| `navbar.state` | `title`, `titleInContent`, `hidden`, `noNavbar?`, `back`, `leading`, `trailing` | Everything the app needs to draw the page's top bar. Sent again whenever it changes. `hidden` means the bar should be out of sight: the page scrolled it away, or a popup, an expanded card or an open search covers it. `noNavbar` is sent, as `true`, for a page made without a navbar (`hideNavbar`, kiosk mode): the app may hide its own bar too. The voice button carries `voice`: what the voice dialog is doing, so the app can animate it. |
 | `menu.state` | `sections` | What Main UI's sidebar shows this user, for the app's menu. Sent again whenever it changes. |
 | `auth.state` | `user`, `noAuth` | Who is signed in: `user` is `{ name, roles }`, or null when nobody is. `noAuth` is true when the server has no sign-in. Sent after `ui.hello` and whenever it changes. The app uses it to show Administration and the pages limited by `visibleTo`. |
+| `voice.level` | `level` | The microphone or speaker level, from 0 to 1, while the voice dialog listens or speaks. Sent about 15 times a second, only in those states. The voice button in the bar follows it. |
 | `auth.getCredentials` | — | Asks the app for the user name and password of a proxy in front of openHAB. Sent only when Main UI's first call to the server is refused (401). The app answers with `{ username, password }`, or `null` if it has none. Main UI keeps them in memory only. |
 | `reply` | `ok`, `result` or `error` | The answer to a message from the app. |
 
@@ -385,6 +387,10 @@ file. It does two jobs, and the second never goes away:
    sidebar, which stays in the page (hidden) even when closed, so the shim sees exactly what
    the user would. Main UI only draws the Settings entries the user picked, so the shim can't
    fill `more`.
+   The voice button's state comes from its classes (`voice-listening`) and its level from its
+   `--voice-level` style. With `autoplay`, a voice button that is still offline gets a key press
+   on the page, the touch Main UI waits for before it starts voice. The page gives the button no
+   label, so the app names it itself; its icon changes with the state and makes no name.
 2. **Pages that aren't Main UI** (Basic UI, error pages, the REST docs). It says
    `ui.hello { impl: 'other' }` and moves the page down, clear of the app's bar.
 

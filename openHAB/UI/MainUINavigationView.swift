@@ -349,13 +349,15 @@ private struct MainUINavigationContent: View {
         // menu when space runs out, which replaces the hand-built "..." popover.
         ForEach(iconActions) { action in
             ToolbarItem(placement: .topBarTrailing) {
-                Button(
-                    action: { webViewModel.bridge.activateNavbarAction(action.id) },
-                    label: { actionLabel(action) }
-                )
-                .disabled(action.disabled == true)
-                .accessibilityLabel(action.accessibilityName)
-                .accessibilityIdentifier("NavbarProxyButton-\(action.accessibilityName)")
+                VoiceTinted(model: webViewModel.voice, enabled: action.voice != nil && barIsVertical) {
+                    Button(
+                        action: { webViewModel.bridge.activateNavbarAction(action.id) },
+                        label: { actionLabel(action) }
+                    )
+                    .disabled(action.disabled == true)
+                    .accessibilityLabel(action.accessibilityName)
+                    .accessibilityIdentifier("NavbarProxyButton-\(action.accessibilityName)")
+                }
             }
             .verticalPreferred()
         }
@@ -384,7 +386,9 @@ private struct MainUINavigationContent: View {
     /// bar requires of every item.
     @ViewBuilder
     private func actionLabel(_ action: OHBridgeNavbarAction) -> some View {
-        if !barIsVertical {
+        if action.voice != nil {
+            OHBridgeVoiceLabel(model: webViewModel.voice, title: action.accessibilityName, vertical: barIsVertical)
+        } else if !barIsVertical {
             OHBridgeIconView(icon: action.icon, size: 24, fallback: .questionmarkCircle)
         } else {
             Label(action.accessibilityName, systemSymbol: action.icon?.toolbarSymbol ?? .squareGrid2x2)
