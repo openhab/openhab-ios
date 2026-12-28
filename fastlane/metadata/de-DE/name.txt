@@ -1,1 +1,1 @@
-openHAB V2
+openHAB
