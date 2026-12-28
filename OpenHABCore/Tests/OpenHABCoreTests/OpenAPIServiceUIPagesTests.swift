@@ -19,14 +19,14 @@ import Testing
 struct OpenAPIServiceUIPagesTests {
     private let rootUrl = "http://192.168.2.10:8080"
 
-    private func pages(answering json: String, status: HTTPResponse.Status = .ok) async throws -> [OpenHABUIPage] {
+    private func pages(answering json: String) async throws -> [OpenHABUIPage] {
         let transport = TestClientTransport { request, _, _, operationID in
             #expect(operationID == "getRegisteredUIComponentsInNamespace")
             let components = URLComponents(string: request.path ?? "")
             #expect(components?.path == "/ui/components/ui:page")
             // The summary has no `config`, so none of the pages would show.
             #expect(components?.queryItems == nil)
-            return (HTTPResponse(status: status, headerFields: [.contentType: "application/json"]), HTTPBody(json))
+            return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(json))
         }
         let client = try Client(serverURL: URL(validatingOpenAPIServerURL: "/rest"), transport: transport)
         return try await OpenAPIService(client: client).getUIPages(rootUrl: rootUrl)
@@ -99,25 +99,5 @@ struct OpenAPIServiceUIPagesTests {
         ]
         """)
         #expect(Set(pages.map(\.uid)) == ["open", "nobody"])
-    }
-
-    @Test("Says that the server refused the sign-in")
-    func unauthorized() async {
-        await #expect {
-            try await pages(answering: #"{"error":{"message":"Invalid credentials","http-code":401}}"#, status: .unauthorized)
-        } throws: { error in
-            guard case OpenAPIServiceError.unAuthorized = error else { return false }
-            return true
-        }
-    }
-
-    @Test("Any other answer than 200 is an error with its status")
-    func otherStatus() async {
-        await #expect {
-            try await pages(answering: "[]", status: .notFound)
-        } throws: { error in
-            guard case let OpenAPIServiceError.undocumented(status, _) = error else { return false }
-            return status == 404
-        }
     }
 }

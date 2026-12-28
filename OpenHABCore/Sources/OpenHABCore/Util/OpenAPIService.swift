@@ -159,14 +159,15 @@ public actor OpenAPIService {
 
 public extension OpenAPIService {
     func openHABSitemaps() async throws -> [OpenHABSitemap] {
-        // swiftformat:disable:next redundantSelf
-        guard let url else { throw OpenAPIServiceError.noRootURL }
-
-        Logger.openAPIService.log("Trying to getSitemaps for: \(url.debugDescription, privacy: .public)")
+        // A service made from a client has no URL, and needs none to ask.
+        let root = url?.absoluteString ?? "its client"
+        Logger.openAPIService.log("Trying to getSitemaps for: \(root, privacy: .public)")
         let response = try await client.getSitemaps(.init())
         switch response {
         case let .ok(okresponse):
             return try okresponse.body.json.map(OpenHABSitemap.init)
+        case .undocumented(statusCode: 401, _):
+            throw OpenAPIServiceError.unAuthorized
         case let .undocumented(statusCode, undocumentedPayload):
             throw OpenAPIServiceError.undocumented(statusCode: statusCode, undocumentedPayload: undocumentedPayload)
         }
@@ -175,9 +176,15 @@ public extension OpenAPIService {
 
 public extension OpenAPIService {
     func getUITiles() async throws -> [OpenHABUiTile] {
-        try await client.getUITiles(.init())
-            .ok.body.json
-            .map(OpenHABUiTile.init)
+        let response = try await client.getUITiles(.init())
+        switch response {
+        case let .ok(okresponse):
+            return try okresponse.body.json.map(OpenHABUiTile.init)
+        case .undocumented(statusCode: 401, _):
+            throw OpenAPIServiceError.unAuthorized
+        case let .undocumented(statusCode, undocumentedPayload):
+            throw OpenAPIServiceError.undocumented(statusCode: statusCode, undocumentedPayload: undocumentedPayload)
+        }
     }
 
     /// The pages of the Main UI that show in its sidebar, in their order.

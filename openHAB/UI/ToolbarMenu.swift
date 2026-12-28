@@ -134,14 +134,20 @@ struct SectionToggleHeader: View {
     }
 }
 
-/// Takes the place of Home and the pages when the server refused the sign-in for them. A row like
-/// the others, which says in a popup what it means when tapped.
+/// Takes the place of the entries of a part of the menu when the server refused the sign-in for
+/// them. A row like the others, which says in a popup what it means when tapped.
 private struct SignInRefusedRow: View {
+    /// The part it stands for, which names it for UI tests: `PagesSignInRefused`.
+    let part: MenuDataService.Part
     let iconWidth: CGFloat
     @State private var showsExplanation = false
 
     private let explanation: LocalizedStringKey =
-        "The server refused the sign-in, so the pages cannot be shown. Check the credentials in the connection settings."
+        "The server refused the sign-in, so these entries cannot be shown. Check the credentials in the connection settings."
+
+    private var identifier: String {
+        "\(part.rawValue.capitalized)SignInRefused"
+    }
 
     var body: some View {
         Button {
@@ -153,7 +159,7 @@ private struct SignInRefusedRow: View {
                     .scaledToFit()
                     .frame(width: iconWidth, height: iconWidth)
                     .foregroundStyle(.orange)
-                Text("Access problem", comment: "A row of the menu, in place of Home and the Main UI pages, when the server answers 401. Tapping it explains more.")
+                Text("Access problem", comment: "A row of the menu, in place of the entries of a section, when the server answers 401. Tapping it explains more.")
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,7 +169,7 @@ private struct SignInRefusedRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(Text(explanation))
-        .accessibilityIdentifier("PagesSignInRefused")
+        .accessibilityIdentifier(identifier)
         // Below the row, so that the popup does not cover what it explains.
         .popover(isPresented: $showsExplanation, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
             Text(explanation)
@@ -171,7 +177,7 @@ private struct SignInRefusedRow: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(idealWidth: 260)
                 .padding()
-                .accessibilityIdentifier("PagesSignInRefusedExplanation")
+                .accessibilityIdentifier("\(identifier)Explanation")
                 .presentationCompactAdaptation(.popover)
         }
     }
@@ -398,6 +404,16 @@ extension ToolbarMenu {
 
     // MARK: - Menu content
 
+    /// The entries of `part`, or a row that says so when the server refused the sign-in for them.
+    @ViewBuilder
+    private func unlessSignInRefused(for part: MenuDataService.Part, @ViewBuilder entries: () -> some View) -> some View {
+        if menuData.isSignInRefused(for: part) {
+            SignInRefusedRow(part: part, iconWidth: iconWidth)
+        } else {
+            entries()
+        }
+    }
+
     private func tilesMenu() -> some View {
         ForEach(menuData.uiTiles, id: \.url) { tile in
             menuRow(
@@ -464,10 +480,8 @@ extension ToolbarMenu {
     @ViewBuilder
     private func mainUIMenu() -> some View {
         let homeRoute = Self.mainUIHomeRoute
-        let isSignInRefused = menuData.isSignInRefused && menuData.uiPages.isEmpty
-        if isSignInRefused {
-            SignInRefusedRow(iconWidth: iconWidth)
-        } else {
+        // Home goes with the pages: the server that refuses them asks for a sign-in there too.
+        unlessSignInRefused(for: .pages) {
             menuRow(
                 icon: AnyView(Image("openHABIcon").resizable()),
                 label: String(localized: "Home"),
@@ -476,21 +490,19 @@ extension ToolbarMenu {
                 select(.webview)
             }
             .background(currentRowBackground(currentMainUIRoute == homeRoute))
-        }
-        if isSignInRefused {
-            EmptyView()
-        } else if menuData.isLoading, menuData.uiPages.isEmpty {
-            loadingRow(label: String(localized: "Pages"))
-        } else {
-            ForEach(MainUIMenu.pinnedPages(menuData.uiPages, access: access), id: \.uid) { page in
-                let route = "/page/\(page.uid)"
-                menuRow(
-                    icon: AnyView(pageIcon(for: page)),
-                    label: page.label
-                ) {
-                    select(.mainUIPage(route))
+            if menuData.isLoading, menuData.uiPages.isEmpty {
+                loadingRow(label: String(localized: "Pages"))
+            } else {
+                ForEach(MainUIMenu.pinnedPages(menuData.uiPages, access: access), id: \.uid) { page in
+                    let route = "/page/\(page.uid)"
+                    menuRow(
+                        icon: AnyView(pageIcon(for: page)),
+                        label: page.label
+                    ) {
+                        select(.mainUIPage(route))
+                    }
+                    .background(currentRowBackground(currentMainUIRoute == route))
                 }
-                .background(currentRowBackground(currentMainUIRoute == route))
             }
         }
         if let chat = MainUIMenu.chatEntry(server: menuData.server) {
@@ -584,20 +596,20 @@ extension ToolbarMenu {
                 title: "Sitemaps",
                 isExpanded: expansionBinding($isSitemapsExpanded) { prefs, v in prefs.setSection(.sitemaps, expanded: v) },
                 isLoading: menuData.isLoading,
-                isEmpty: menuData.sitemaps.isEmpty,
+                isEmpty: menuData.sitemaps.isEmpty && !menuData.isSignInRefused(for: .sitemaps),
                 showDivider: !isLast
             ) {
-                sitemapsMenu()
+                unlessSignInRefused(for: .sitemaps) { sitemapsMenu() }
             }
         case .tiles:
             collapsibleSection(
                 title: "Tiles",
                 isExpanded: expansionBinding($isTilesExpanded) { prefs, v in prefs.setSection(.tiles, expanded: v) },
                 isLoading: menuData.isLoading,
-                isEmpty: menuData.uiTiles.isEmpty,
+                isEmpty: menuData.uiTiles.isEmpty && !menuData.isSignInRefused(for: .tiles),
                 showDivider: !isLast
             ) {
-                tilesMenu()
+                unlessSignInRefused(for: .tiles) { tilesMenu() }
             }
         case .system:
             collapsibleSection(

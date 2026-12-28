@@ -33,7 +33,7 @@ struct UITestServerFixture: Decodable {
     let pages: [Page]?
     /// Sitemaps for the menu to list. The sitemap itself is still loaded from the active connection.
     let sitemaps: [Sitemap]?
-    /// Whether the server refuses the sign-in when asked for the pages.
+    /// Whether the server refuses the sign-in: for the pages, sitemaps and tiles.
     let refusesSignIn: Bool?
 
     var menuSitemaps: [OpenHABSitemap] {
@@ -71,20 +71,20 @@ struct UITestServerFixture: Decodable {
 @Observable
 class MenuDataService {
     /// What the menu loads. Each part has its own task, so a slow one does not hold back the others.
-    private enum LoadPart: CaseIterable {
+    enum Part: String, CaseIterable {
         case server, sitemaps, tiles, pages
     }
 
     var sitemaps: [OpenHABSitemap] = []
     var uiTiles: [OpenHABUiTile] = []
     var uiPages: [OpenHABUIPage] = []
-    /// Whether the server refused the sign-in when last asked for the pages. The menu says so
-    /// instead of leaving them out without a word.
-    private(set) var isSignInRefused = false
+    /// The parts the server refused the sign-in for when last asked. The menu says so in their
+    /// place instead of leaving them out without a word.
+    private(set) var signInRefusedParts: Set<Part> = []
     /// What `GET /rest/` said about the server. Nil until it has, and again after a home switch.
     var server: MainUIServer?
     /// The loads in progress, at most one per part: starting a load cancels the one before it.
-    private var loadTasks: [LoadPart: Task<Void, Never>] = [:]
+    private var loadTasks: [Part: Task<Void, Never>] = [:]
     /// `true` while any part is loading.
     var isLoading: Bool {
         !loadTasks.isEmpty
@@ -150,12 +150,12 @@ class MenuDataService {
     #if DEBUG
 
     /// Stands in for what the server returns, so UI tests need no server.
-    func injectForUITest(server: MainUIServer, pages: [OpenHABUIPage], sitemaps: [OpenHABSitemap] = [], isSignInRefused: Bool = false) {
+    func injectForUITest(server: MainUIServer, pages: [OpenHABUIPage], sitemaps: [OpenHABSitemap] = [], signInRefused: Set<Part> = []) {
         isUITestInjected = true
         self.server = server
         uiPages = pages
         self.sitemaps = sitemaps
-        self.isSignInRefused = isSignInRefused
+        signInRefusedParts = signInRefused
     }
 
     #endif
@@ -185,7 +185,7 @@ class MenuDataService {
         sitemaps = []
         uiTiles = []
         uiPages = []
-        isSignInRefused = false
+        signInRefusedParts = []
     }
 
     /// Call on home switch: cancels the loads and clears the data.
@@ -271,34 +271,44 @@ class MenuDataService {
             apply: { self.sitemaps = $0 }
         )
         start(.tiles, fetch: { try await service.getUITiles() }, apply: { self.uiTiles = $0 })
-        start(.pages, fetch: { try await service.getUIPages(rootUrl: rootUrl) }, apply: showPages, failed: pagesFailed)
+        start(.pages, fetch: { try await service.getUIPages(rootUrl: rootUrl) }, apply: { self.uiPages = $0 })
     }
 
-    func showPages(_ pages: [OpenHABUIPage]) {
-        uiPages = pages
-        isSignInRefused = false
+    /// Whether the server refused the sign-in when last asked for `part`.
+    func isSignInRefused(for part: Part) -> Bool {
+        signInRefusedParts.contains(part)
     }
 
-    /// A refused sign-in empties the pages: the server no longer shows them to this user, so the
-    /// menu must not either. Any other failure leaves what the menu has.
+    /// `part` arrived, so the sign-in for it was not refused.
+    func loaded(_ part: Part) {
+        signInRefusedParts.remove(part)
+    }
+
+    /// A refused sign-in empties `part`: the server no longer shows it to this user, so the menu
+    /// must not either, and says so in its place. Any other failure leaves what the menu has.
     ///
     /// Only the load of the active connection gets here: `load(from:)` is only called with it,
     /// and a change of connection cancels the load before, which then never reaches the menu.
-    func pagesFailed(with error: any Error) {
+    func failed(_ part: Part, with error: any Error) {
         guard case OpenAPIServiceError.unAuthorized = error else {
-            isSignInRefused = false
+            signInRefusedParts.remove(part)
             return
         }
-        uiPages = []
-        isSignInRefused = true
+        switch part {
+        case .sitemaps: sitemaps = []
+        case .tiles: uiTiles = []
+        case .pages: uiPages = []
+        // What is known of the server stays: without it the menu would not know what to offer.
+        case .server: break
+        }
+        signInRefusedParts.insert(part)
     }
 
-    /// Runs one part's fetch in its own task and hands the result to `apply`. A part that failed
-    /// hands the error to `failed`, which by default leaves what the menu has.
-    private func start<Value>(_ part: LoadPart,
+    /// Runs one part's fetch in its own task and hands the result to `apply`, or the error to
+    /// `failed(_:with:)`.
+    private func start<Value>(_ part: Part,
                               fetch: @escaping @MainActor () async throws -> Value,
-                              apply: @escaping @MainActor (Value) -> Void,
-                              failed: @escaping @MainActor (any Error) -> Void = { _ in }) {
+                              apply: @escaping @MainActor (Value) -> Void) {
         loadTasks[part]?.cancel()
         loadTasks[part] = Task {
             let result: Result<Value, any Error>
@@ -314,8 +324,11 @@ class MenuDataService {
             // the reset that cancelled it, owns `loadTasks[part]`.
             guard !Task.isCancelled else { return }
             switch result {
-            case let .success(value): apply(value)
-            case let .failure(error): failed(error)
+            case let .success(value):
+                apply(value)
+                loaded(part)
+            case let .failure(error):
+                failed(part, with: error)
             }
             loadTasks[part] = nil
         }

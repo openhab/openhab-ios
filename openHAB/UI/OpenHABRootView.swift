@@ -414,7 +414,7 @@ struct OpenHABRootView: View {
                         server: server.server,
                         pages: server.menuPages,
                         sitemaps: server.menuSitemaps,
-                        isSignInRefused: server.refusesSignIn ?? false
+                        signInRefused: server.refusesSignIn == true ? [.pages, .sitemaps, .tiles] : []
                     )
                 }
                 #endif
@@ -794,8 +794,7 @@ private extension OpenHABRootView {
     }
 
     func persistDefaultViewIfNeeded(_ viewName: String) {
-        guard !(cachedHomePrefs?.demomode ?? false) else { return }
-        guard cachedHomePrefs?.defaultView != viewName else { return }
+        guard !(cachedHomePrefs?.demomode ?? false), cachedHomePrefs?.defaultView != viewName else { return }
         let capturedViewName = viewName
         Task {
             await Preferences.shared.modifyActiveHome { @Sendable prefs in prefs.defaultView = capturedViewName }

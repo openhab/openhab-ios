@@ -206,6 +206,12 @@ final class ToolbarMenuEntryUITests: XCTestCase {
         XCTAssertTrue(symbol.waitForExistence(timeout: 5), "The menu shows that the sign-in was refused")
         XCTAssertEqual(symbol.label, "Access problem", "The row says what it is about")
         XCTAssertFalse(homeRow.exists, "It takes the place of Home and of the pages")
+        // Each section says so itself: any of them can be hidden or collapsed.
+        for section in ["Sitemaps", "Tiles"] {
+            let row = app.buttons["\(section)SignInRefused"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "The section '\(section)' shows that the sign-in was refused")
+            XCTAssertEqual(row.label, "Access problem")
+        }
 
         symbol.tap()
         let explanation = app.staticTexts["PagesSignInRefusedExplanation"]
