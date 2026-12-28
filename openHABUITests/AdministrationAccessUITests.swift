@@ -27,8 +27,9 @@ final class AdministrationAccessUITests: XCTestCase {
     private let administrator = #"{"user":{"name":"root","roles":["administrator"]},"noAuth":false}"#
     private let plainUser = #"{"user":{"name":"ann","roles":["user"]},"noAuth":false}"#
     private let signedOut = #"{"user":null,"noAuth":false}"#
-    /// Keeps the sign-in unknown whatever the page behind reports: on a sitemap the real Main UI
-    /// loads in the background and says within seconds.
+    /// Keeps the sign-in unknown whatever the page behind reports: the real Main UI loads behind
+    /// the menu, or in the background on a sitemap, and says within seconds. Without it a test
+    /// that expects the spinner passes or fails by how fast that page loads.
     private let pending = "pending"
 
     private var header: XCUIElement {
@@ -81,14 +82,14 @@ final class AdministrationAccessUITests: XCTestCase {
     // MARK: - Not known yet
 
     func testAdministrationShowsASpinnerWhileNobodyHasSaid() {
-        launch(server: signInServer, timeout: 600)
+        launch(server: signInServer, auth: pending, timeout: 600)
         XCTAssertTrue(spinner.waitForExistence(timeout: 4), "Administration shows that it is finding out")
         XCTAssertFalse(lock.exists, "There is no lock while it is not known that nobody is signed in")
         XCTAssertFalse(settingsEntry.exists)
     }
 
     func testTappingAdministrationWhileFindingOutDoesNothing() {
-        launch(server: signInServer, timeout: 600)
+        launch(server: signInServer, auth: pending, timeout: 600)
         XCTAssertTrue(spinner.waitForExistence(timeout: 4))
         header.tap()
         XCTAssertTrue(app.buttons["App Settings"].exists, "The menu stays open: nothing is signed in to or opened")
@@ -96,13 +97,13 @@ final class AdministrationAccessUITests: XCTestCase {
     }
 
     func testRestrictedPagesStayHiddenWhileFindingOut() {
-        launch(server: signInServer, timeout: 600)
+        launch(server: signInServer, auth: pending, timeout: 600)
         XCTAssertTrue(app.buttons["UITest All"].waitForExistence(timeout: 4), "Pages for everybody show")
         XCTAssertFalse(app.buttons["UITest Members"].exists, "Pages limited to a role stay hidden until it is known")
     }
 
     func testMenuIsUsableWhileFindingOut() {
-        launch(server: signInServer, timeout: 600)
+        launch(server: signInServer, auth: pending, timeout: 600)
         XCTAssertTrue(spinner.waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["App Settings"].isHittable, "The rest of the menu works while Administration waits")
     }
