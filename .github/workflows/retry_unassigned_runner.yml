@@ -1,0 +1,63 @@
+name: Retry when no runner was assigned
+
+# GitHub cancels a job that got no hosted runner within 15 minutes ("The job was not acquired by
+# Runner of type hosted even after multiple attempts"). No setting extends that limit, and
+# `timeout-minutes` only counts from the start of the job. So start such a run again. Runs whose
+# build or tests failed are left alone.
+on:
+  workflow_run:
+    workflows: ["Run Unit Tests", "Deploy on TestFlight"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    # Each attempt waits up to 15 minutes, so 12 attempts are about 3 hours
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      && github.event.workflow_run.run_attempt < 12
+    steps:
+      - name: Start the run again if it got no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+
+          unassigned=false
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id')
+          for job in $jobs; do
+            messages=$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message')
+            if [[ "$messages" == *"was not acquired by Runner"* ]]; then
+              unassigned=true
+            fi
+          done
+          if [[ "$unassigned" == false ]]; then
+            echo "A runner was assigned, so this is a real result. Not retrying."
+            exit 0
+          fi
+
+          # A retry of an outdated commit would cancel the run of the newer one (see `concurrency`
+          # in pull_requests.yml). A branch that is gone needs no retry either.
+          if [[ "$EVENT" == pull_request ]]; then
+            latest=$(git ls-remote "https://github.com/$HEAD_REPO" "refs/heads/$HEAD_BRANCH" | cut -f1)
+            if [[ "$latest" != "$HEAD_SHA" ]]; then
+              echo "The branch has moved on or is gone. Not retrying."
+              exit 0
+            fi
+          fi
+
+          echo "Attempt $ATTEMPT got no runner. Starting the run again."
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
