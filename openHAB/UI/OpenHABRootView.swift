@@ -314,8 +314,14 @@ struct OpenHABRootView: View {
         .task { await followAssistiveTechnology(UIAccessibility.switchControlStatusDidChangeNotification) }
         // The switch in the iOS Settings app may have changed while the app was in the background.
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+            guard phase == .active else {
+                // Control Center or another app must not be left dimmed.
+                ScreenSaverManager.shared.suspend()
+                return
+            }
             Task { await loadBarSetting() }
+            Task { await IdleTimerService.shared.applyPreference() }
+            ScreenSaverManager.shared.applyCurrentPreferences()
         }
         .onChange(of: barsAreNeeded, initial: true) { _, needed in barVisibility.needsBars = needed }
         // swiftformat:disable indent
@@ -513,6 +519,16 @@ struct OpenHABRootView: View {
                     .frame(width: 0, height: 0)
                     .opacity(0)
                     .allowsHitTesting(false)
+                if ProcessInfo.processInfo.environment["UITestIdleOff"] != nil {
+                    // Polled, because `isIdleTimerDisabled` does not tell when it changes.
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(IdleTimerService.shared.isDisabled ? "disabled" : "enabled")
+                            .accessibilityIdentifier("UITestReport-idleTimer")
+                    }
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                }
                 // What `statusBarHidden` is given: XCUITest cannot see the system's status bar.
                 Text(hidesStatusBar ? "hidden" : "shown")
                     .accessibilityIdentifier("UITestReport-statusBarHidden")
