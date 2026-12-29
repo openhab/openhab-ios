@@ -35,8 +35,11 @@ extension CarPlaySitemapStructureTests {
         #expect(try layout(switches(8), title: "Car") == .grid)
 
         let template = try #require(delegate.renderedGrid?.template)
-        #expect(template.title == "openHAB – Car")
+        #expect(template.title == "Car")
         #expect(template.gridButtons.map(\.titleVariants.first) == switches(8).map(\.displayState.labelText))
+
+        _ = try layout(switches(8), title: "")
+        #expect(template.title.isEmpty)
         #expect(delegate.currentListTemplate == nil)
     }
 
@@ -125,14 +128,19 @@ extension CarPlaySitemapStructureTests {
     }
 
     @Test
-    func aRenamedSwitchKeepsItsButton() throws {
-        guard #available(iOS 26.0, *) else { return }
+    func buttonsAreReplacedOnlyWhenTheyChange() throws {
         _ = try layout([switchWidget(id: "w", label: "Porch")])
-        let button = try #require(delegate.renderedGrid?.buttons["w"])
-        _ = try layout([switchWidget(id: "w", label: "Porch Light")])
+        let template = try #require(delegate.renderedGrid?.template)
+        let button = try #require(template.gridButtons.first)
 
-        #expect(delegate.renderedGrid?.buttons["w"] === button)
-        #expect(button.titleVariants == ["Porch Light"])
+        _ = try layout([switchWidget(id: "w", label: "Porch")])
+        #expect(template.gridButtons.first === button)
+
+        // CarPlay redraws the grid only for new buttons.
+        _ = try layout([switchWidget(id: "w", label: "Porch Light")])
+        #expect(delegate.renderedGrid?.template === template)
+        #expect(template.gridButtons.first !== button)
+        #expect(template.gridButtons.first?.titleVariants == ["Porch Light"])
     }
 
     @Test

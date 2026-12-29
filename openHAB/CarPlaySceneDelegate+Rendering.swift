@@ -65,7 +65,7 @@ extension CarPlaySceneDelegate {
         case .grid:
             activeGroupId = nil
             repointSubscription(to: Self.defaultGroupId)
-            renderGrid(rootWidgets, pageTitle: page.title, service: service)
+            renderGrid(rootWidgets, title: page.title, service: service)
         case .list:
             activeGroupId = nil
             repointSubscription(to: onlyGroup?.id ?? Self.defaultGroupId)
