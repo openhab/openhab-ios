@@ -97,6 +97,9 @@ struct AppSettingsView: View, SettingsSheetView {
 
     private func saveSettings() async {
         await Preferences.shared.setIdleOff(current.idleOff)
+        if current.idleOff != initial.idleOff {
+            await IdleTimerService.shared.applyChangedPreference()
+        }
         await Preferences.shared.setSendCrashReports(current.sendCrashReports)
         await Preferences.shared.setHideStatusBar(current.hideStatusBar)
         await Preferences.shared.setHideNavigationBar(current.hideNavigationBar)
