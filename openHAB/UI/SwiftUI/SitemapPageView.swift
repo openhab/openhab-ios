@@ -63,16 +63,7 @@ struct SitemapPageView: View {
                         .ohTextToken(.secondary)
                 }
             })
-            .alert(
-                "Confirm",
-                isPresented: commandConfirmationPresented,
-                presenting: viewModel.pendingCommandConfirmation
-            ) { pending in
-                Button("Cancel", role: .cancel) {}
-                Button("Confirm") { pending.onConfirm() }
-            } message: { pending in
-                Text(pending.message)
-            }
+            .commandConfirmationAlert(viewModel.commandConfirmer)
     }
 
     @ViewBuilder
@@ -139,17 +130,6 @@ struct SitemapPageView: View {
             set: {
                 if !$0 {
                     Task { @MainActor in viewModel.error = nil }
-                }
-            }
-        )
-    }
-
-    private var commandConfirmationPresented: Binding<Bool> {
-        Binding(
-            get: { viewModel.pendingCommandConfirmation != nil },
-            set: {
-                if !$0 {
-                    viewModel.pendingCommandConfirmation = nil
                 }
             }
         )

@@ -41,12 +41,19 @@ struct SliderRow: View {
             set: { newValue in
                 Logger.rowViews.info("SliderRow new value = \(newValue)")
                 pendingValue = newValue
+                // The question waits for the pause after the last step, like the command does.
                 commandSender.send(
                     formattedValue(for: newValue, locale: Locale(identifier: "US")),
-                    for: widget,
+                    for: widget.item,
                     policy: WidgetCommandDefaults.slider,
                     key: "slider-value"
-                )
+                ) { _, command in
+                    pageData.commandConfirmer.run(
+                        confirming: widget.commandConfirmMessage,
+                        onCancel: { pendingValue = nil },
+                        action: { commandSender.send(command, for: widget, policy: .immediate) }
+                    )
+                }
             }
         )
     }
@@ -57,16 +64,10 @@ struct SliderRow: View {
                 viewModel.adjustedValue > viewModel.minValue
             },
             set: { newValue in
-                if newValue {
+                let value = newValue ? viewModel.maxValue : viewModel.minValue
+                pageData.commandConfirmer.run(confirming: widget.commandConfirmMessage) {
                     commandSender.send(
-                        formattedValue(for: viewModel.maxValue, locale: Locale(identifier: "US")),
-                        for: widget,
-                        policy: .immediate,
-                        key: "slider-toggle"
-                    )
-                } else {
-                    commandSender.send(
-                        formattedValue(for: viewModel.minValue, locale: Locale(identifier: "US")),
+                        formattedValue(for: value, locale: Locale(identifier: "US")),
                         for: widget,
                         policy: .immediate,
                         key: "slider-toggle"
@@ -120,11 +121,6 @@ struct SliderRow: View {
         .onChange(of: stateToken, initial: false) { _, _ in
             viewModel.update(from: widget)
             pendingValue = nil
-        }
-        .onAppear {
-            commandSender.confirmationHandler = { message, proceed in
-                pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-            }
         }
     }
 

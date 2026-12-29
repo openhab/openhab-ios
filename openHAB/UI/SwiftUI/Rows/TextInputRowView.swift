@@ -335,7 +335,9 @@ struct TextInputRowView: View {
                 input: input
             ) { command in
                 guard let itemName = input.itemName else { return }
-                viewModel.sendCommand(command, for: itemName)
+                viewModel.commandConfirmer.run(confirming: input.displayState.commandConfirmMessage) {
+                    viewModel.sendCommand(command, for: itemName)
+                }
             }
         )
     }

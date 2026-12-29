@@ -322,7 +322,7 @@ public extension OpenHABWidget {
                 || event.enrichedItem != nil || event.labelcolor != nil
                 || event.valuecolor != nil || event.iconcolor != nil
                 || event.visibility != nil || event.labelSource != nil
-                || event.commandConfirmMessage != nil
+                || event.commandConfirmMessage != commandConfirmMessage
             else { return .unchanged }
             if let label = event.label {
                 self.label = label
@@ -353,9 +353,9 @@ public extension OpenHABWidget {
                     iconColor = iconcolor
                 }
             }
-            if let commandConfirmMessage = event.commandConfirmMessage {
-                self.commandConfirmMessage = commandConfirmMessage
-            }
+            // Every event carries the message that applies now. The server leaves it out once no
+            // `confirmCmd` condition matches, so an absent message means no confirmation.
+            commandConfirmMessage = event.commandConfirmMessage
             if let visibility = event.visibility {
                 self.visibility = visibility
             }

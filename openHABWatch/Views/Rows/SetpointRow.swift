@@ -96,11 +96,6 @@ struct SetpointRow: View {
             viewModel.update(from: widget)
             localValue = nil
         }
-        .onAppear {
-            commandSender.confirmationHandler = { message, proceed in
-                pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-            }
-        }
     }
 
     init(widget: OpenHABWidget, stateToken: String) {
@@ -131,7 +126,11 @@ struct SetpointRow: View {
         )
 
         logger.info("Setpoint \(isDecreasing ? "decreased" : "increased") to \(numberState.description)")
-        commandSender.send(numberState, for: widget)
+        pageData.commandConfirmer.run(
+            confirming: widget.commandConfirmMessage,
+            onCancel: { localValue = nil },
+            action: { commandSender.send(numberState, for: widget) }
+        )
     }
 
     func decreaseValue() {

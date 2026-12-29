@@ -33,7 +33,9 @@ private func makeSliderRowContent(_ config: SliderRowConfig) -> SliderRowContent
         fallbackSymbol: config.fallbackSymbol,
         onToggleSwitch: { command in
             guard let itemName = config.input.itemName else { return }
-            config.viewModel.sendCommand(command, for: itemName)
+            config.viewModel.commandConfirmer.run(confirming: config.input.displayState.commandConfirmMessage) {
+                config.viewModel.sendCommand(command, for: itemName)
+            }
         },
         onCancelPending: { key in
             guard let itemName = config.input.itemName else { return }
@@ -41,6 +43,9 @@ private func makeSliderRowContent(_ config: SliderRowConfig) -> SliderRowContent
         },
         onSendValue: { value, policy, phase, key in
             guard let itemName = config.input.itemName else { return }
+            let displayState = config.input.displayState
+            // Nothing to ask about when the thumb is back where it started.
+            guard !displayState.needsConfirmation || value != config.overrideValue ?? config.input.serverValue else { return }
             // Publishing an override on a live update refreshes this row while the
             // finger is still down, and the slider then stops tracking.
             if phase == .release {
@@ -51,7 +56,13 @@ private func makeSliderRowContent(_ config: SliderRowConfig) -> SliderRowContent
                 unit: config.input.unit,
                 format: config.input.numberPattern
             )
-            config.viewModel.sendToUpdate(itemname: itemName, state: numberState, policy: policy, phase: phase, key: key)
+            config.viewModel.commandConfirmer.run(
+                confirming: displayState.commandConfirmMessage,
+                onCancel: { config.viewModel.clearSliderOverride(for: itemName) },
+                action: {
+                    config.viewModel.sendToUpdate(itemname: itemName, state: numberState, policy: policy, phase: phase, key: key)
+                }
+            )
         }
     )
 }

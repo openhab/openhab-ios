@@ -19,7 +19,8 @@ private func makeSwitchRowContent(input: ToggleRowInput,
                                   viewModel: SitemapPageViewModel) -> SwitchRowContent {
     SwitchRowContent(
         input: input,
-        interactionState: viewModel.rowInteractionState(for: input.itemName)
+        interactionState: viewModel.rowInteractionState(for: input.itemName),
+        confirmer: viewModel.commandConfirmer
     ) { command in
         guard let itemName = input.itemName else { return }
         viewModel.sendCommand(itemname: itemName, command: command)
@@ -29,6 +30,7 @@ private func makeSwitchRowContent(input: ToggleRowInput,
 private struct SwitchRowContent: View {
     let input: ToggleRowInput
     let interactionState: RowInteractionState
+    let confirmer: CommandConfirmer
     let onSendCommand: (String) -> Void
     @State private var localIsOn: Bool?
     @State private var revertTask: Task<Void, Never>?
@@ -59,11 +61,15 @@ private struct SwitchRowContent: View {
                     localIsOn = newValue
                     let newState = newValue ? "ON" : "OFF"
                     logger.info("Switch to \(newState, privacy: .public)")
-                    onSendCommand(newState)
                     // Revert is driven by interactionState transitions (see onChange below),
                     // not a fixed tap-time timer. Cancel any prior revert from an earlier command.
                     revertTask?.cancel()
                     revertTask = nil
+                    confirmer.run(
+                        confirming: displayState.commandConfirmMessage,
+                        onCancel: { localIsOn = nil },
+                        action: { onSendCommand(newState) }
+                    )
                 }
             ))
             .padding(2)

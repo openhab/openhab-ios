@@ -31,25 +31,27 @@ struct RollershutterRow: View {
             HStack {
                 Spacer()
                 IconWithAction(systemSymbol: .arrowtriangleDownCircleFill, accessibilityLabel: "Move down") {
-                    commandSender.send("DOWN", for: widget, policy: .immediate)
+                    sendConfirmed("DOWN")
                 }
                 Spacer()
                 IconWithAction(systemSymbol: .stopCircleFill, accessibilityLabel: "Stop") {
+                    // Stopping never waits for an answer.
                     commandSender.send("STOP", for: widget, policy: .immediate)
                 }
                 Spacer()
                 IconWithAction(systemSymbol: .arrowtriangleUpCircleFill, accessibilityLabel: "Move up") {
-                    commandSender.send("UP", for: widget, policy: .immediate)
+                    sendConfirmed("UP")
                 }
                 Spacer()
             }
             .frame(height: 50)
         }
         .accessibilityLabel(widget.labelText)
-        .onAppear {
-            commandSender.confirmationHandler = { message, proceed in
-                pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-            }
+    }
+
+    private func sendConfirmed(_ command: String) {
+        pageData.commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            commandSender.send(command, for: widget, policy: .immediate)
         }
     }
 }

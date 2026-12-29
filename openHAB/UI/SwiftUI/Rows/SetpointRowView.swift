@@ -23,7 +23,9 @@ private func sendSetpointValue(_ value: Double, for input: SetpointRowInput, vie
         unit: input.unit,
         format: input.numberPattern
     )
-    viewModel.sendToUpdate(itemname: itemName, state: state)
+    viewModel.commandConfirmer.run(confirming: input.displayState.commandConfirmMessage) {
+        viewModel.sendToUpdate(itemname: itemName, state: state)
+    }
 }
 
 private struct SetpointRowContent: View {

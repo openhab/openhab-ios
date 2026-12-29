@@ -19,6 +19,7 @@ private struct SelectionRowContent: View {
     let input: SelectionRowInput
     let widgetVersion: Int
     let interactionState: RowInteractionState
+    let confirmer: CommandConfirmer
     let onSelect: (String) -> Void
 
     private let logger = Logger(subsystem: "org.openhab", category: "SelectionRowView")
@@ -91,16 +92,9 @@ private struct SelectionRowContent: View {
                     let isSelected = displayedCommand == mapping.command
                     Button {
                         logger.info("Selection changed to: \(mapping.label)")
-                        withTransaction(Transaction(animation: nil)) {
-                            optimisticCommand = mapping.command
-                            optimisticBaseState = input.displayState.effectiveState
-                            optimisticWidgetId = input.widgetId
-                            optimisticStartVersion = widgetVersion
+                        confirmer.run(confirming: input.displayState.commandConfirmMessage) {
+                            select(mapping)
                         }
-                        onSelect(mapping.command)
-                        // Revert is driven by interactionState transitions (see onChange), not a tap-time timer.
-                        revertTask?.cancel()
-                        revertTask = nil
                     } label: {
                         if isSelected {
                             Label(mapping.label, systemSymbol: .checkmark)
@@ -142,6 +136,19 @@ private struct SelectionRowContent: View {
             .disabled(input.readOnly)
         }
         .contentShape(Rectangle())
+    }
+
+    private func select(_ mapping: OpenHABWidgetMapping) {
+        withTransaction(Transaction(animation: nil)) {
+            optimisticCommand = mapping.command
+            optimisticBaseState = input.displayState.effectiveState
+            optimisticWidgetId = input.widgetId
+            optimisticStartVersion = widgetVersion
+        }
+        onSelect(mapping.command)
+        // Revert is driven by interactionState transitions (see onChange), not a tap-time timer.
+        revertTask?.cancel()
+        revertTask = nil
     }
 
     private func effectiveCommand(displayState: WidgetDisplayState) -> String {
@@ -200,7 +207,8 @@ struct SelectionRowView: View {
         SelectionRowContent(
             input: input,
             widgetVersion: viewModel.widgetUpdateVersion(for: input.widgetId),
-            interactionState: viewModel.rowInteractionState(for: input.itemName)
+            interactionState: viewModel.rowInteractionState(for: input.itemName),
+            confirmer: viewModel.commandConfirmer
         ) { command in
             guard let itemName = input.itemName else { return }
             viewModel.sendCommand(command, for: itemName)

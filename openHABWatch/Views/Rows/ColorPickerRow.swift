@@ -68,11 +68,6 @@ struct ColorPickerRow: View {
             .onChange(of: stateToken, initial: false) { _, _ in
                 viewModel.update(from: widget)
             }
-            .onAppear {
-                commandSender.confirmationHandler = { message, proceed in
-                    pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-                }
-            }
     }
 
     init(widget: OpenHABWidget) {
@@ -88,11 +83,17 @@ struct ColorPickerRow: View {
     }
 
     func upButtonPressed() {
-        commandSender.send("ON", for: widget, policy: .immediate)
+        sendConfirmed("ON")
     }
 
     func downButtonPressed() {
-        commandSender.send("OFF", for: widget, policy: .immediate)
+        sendConfirmed("OFF")
+    }
+
+    private func sendConfirmed(_ command: String) {
+        pageData.commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            commandSender.send(command, for: widget, policy: .immediate)
+        }
     }
 }
 

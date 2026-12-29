@@ -1,0 +1,94 @@
+// Copyright (c) 2010-2026 Contributors to the openHAB project
+//
+// See the NOTICE file(s) distributed with this work for additional
+// information.
+//
+// This program and the accompanying materials are made available under the
+// terms of the Eclipse Public License 2.0 which is available at
+// http://www.eclipse.org/legal/epl-2.0
+//
+// SPDX-License-Identifier: EPL-2.0
+
+@testable import OpenHABCore
+import Testing
+
+@MainActor
+struct CommandConfirmerTests {
+    @Test(arguments: [nil, ""])
+    func runsRightAwayWithoutMessage(message: String?) {
+        let confirmer = CommandConfirmer()
+        var runs = 0
+        confirmer.run(confirming: message) { runs += 1 }
+        #expect(runs == 1)
+        #expect(!confirmer.isPresented)
+    }
+
+    @Test
+    func holdsTheActionUntilConfirmed() throws {
+        let confirmer = CommandConfirmer()
+        var events: [String] = []
+        confirmer.run(confirming: "Sure?", onCancel: { events.append("cancel") }, action: { events.append("action") })
+        #expect(events.isEmpty)
+
+        let request = try #require(confirmer.request)
+        #expect(request.message == "Sure?")
+        confirmer.confirm(request)
+        #expect(events == ["action"])
+        #expect(!confirmer.isPresented)
+    }
+
+    /// The alert may close its binding before the button's action runs.
+    @Test
+    func confirmsAfterTheAlertClosed() throws {
+        let confirmer = CommandConfirmer()
+        var runs = 0
+        confirmer.run(confirming: "Sure?") { runs += 1 }
+        let request = try #require(confirmer.request)
+        confirmer.isPresented = false
+        confirmer.confirm(request)
+        #expect(runs == 1)
+    }
+
+    @Test
+    func cancelRunsOnlyTheCancelAction() throws {
+        let confirmer = CommandConfirmer()
+        var events: [String] = []
+        confirmer.run(confirming: "Sure?", onCancel: { events.append("cancel") }, action: { events.append("action") })
+        try confirmer.cancel(#require(confirmer.request))
+        #expect(events == ["cancel"])
+        #expect(!confirmer.isPresented)
+    }
+
+    @Test
+    func newRequestCancelsTheUnansweredOne() {
+        let confirmer = CommandConfirmer()
+        var events: [String] = []
+        confirmer.run(confirming: "First?", onCancel: { events.append("cancel first") }, action: {})
+        confirmer.run(confirming: "Second?") {}
+        #expect(events == ["cancel first"])
+        #expect(confirmer.request?.message == "Second?")
+    }
+
+    @Test
+    func eventWithoutMessageClearsIt() {
+        let widget = OpenHABWidget()
+        widget.widgetId = "0600"
+        #expect(widget.apply(event: OpenHABSitemapWidgetEvent(widgetId: "0600", commandConfirmMessage: "Sure?")) == .applied)
+        #expect(widget.displayState.needsConfirmation)
+        #expect(widget.apply(event: OpenHABSitemapWidgetEvent(widgetId: "0600", state: "ON")) == .applied)
+        #expect(!widget.displayState.needsConfirmation)
+        #expect(widget.apply(event: OpenHABSitemapWidgetEvent(widgetId: "0600")) == .unchanged)
+    }
+
+    @Test
+    func onlyMappingsWithReleaseAreBlocked() {
+        let widget = OpenHABWidget()
+        let hold = OpenHABWidgetMapping(command: "ON", label: "Hold", releaseCommand: "OFF")
+        let tap = OpenHABWidgetMapping(command: "ON", label: "Tap")
+        widget.mappings = [hold, tap]
+        #expect(!widget.displayState.isPressReleaseBlocked(for: hold))
+        widget.commandConfirmMessage = "Sure?"
+        #expect(widget.displayState.isPressReleaseBlocked(for: hold))
+        #expect(!widget.displayState.isPressReleaseBlocked(for: tap))
+    }
+}

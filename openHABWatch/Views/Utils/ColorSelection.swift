@@ -60,6 +60,10 @@ struct ColorSelection: View {
     @State private var ypos: Double = 100
     @State private var dragStart: CGPoint?
     @State private var commandSender = WidgetCommandDispatcher()
+    /// Its own, because the page's alert cannot show over this pushed view.
+    @State private var commandConfirmer = CommandConfirmer()
+    @State private var hasAsked = false
+    @Environment(\.dismiss) private var dismiss
 
     private let handleRadius = 12.5
 
@@ -93,6 +97,13 @@ struct ColorSelection: View {
                 guard !newState.isEmpty else { return }
                 updateFromState(newState, geometry.size)
             }
+        }
+        .commandConfirmationAlert(commandConfirmer)
+        .onAppear {
+            // Asked once, before the wheel can be used: its drags send many commands.
+            guard !hasAsked else { return }
+            hasAsked = true
+            commandConfirmer.run(confirming: widget.commandConfirmMessage, onCancel: { dismiss() }, action: {})
         }
     }
 

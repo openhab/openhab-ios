@@ -21,8 +21,9 @@ struct SelectionListView: View {
     let title: String
     @Binding var selectedIndex: Int?
     @Environment(\.dismiss) private var dismiss
-    @Environment(UserData.self) var pageData
     @State private var commandSender = WidgetCommandDispatcher()
+    /// Its own, because the page's alert cannot show over this pushed view.
+    @State private var commandConfirmer = CommandConfirmer()
 
     var body: some View {
         ScrollView {
@@ -60,16 +61,13 @@ struct SelectionListView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            commandSender.confirmationHandler = { message, proceed in
-                pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-            }
-        }
+        .commandConfirmationAlert(commandConfirmer)
     }
 
     private func selectOption(at index: Int) {
-        selectedIndex = index
-        if let selectedCommand = mappings[safe: index]?.command {
+        guard let selectedCommand = mappings[safe: index]?.command else { return }
+        commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            selectedIndex = index
             commandSender.send(
                 selectedCommand,
                 for: widget,

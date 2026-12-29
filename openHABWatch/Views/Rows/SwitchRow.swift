@@ -30,11 +30,11 @@ struct SwitchRow: View {
             get: { isOn },
             set: { newValue in
                 localIsOn = newValue
-                if newValue {
-                    commandSender.send("ON", for: widget, policy: .immediate)
-                } else {
-                    commandSender.send("OFF", for: widget, policy: .immediate)
-                }
+                pageData.commandConfirmer.run(
+                    confirming: widget.commandConfirmMessage,
+                    onCancel: { localIsOn = nil },
+                    action: { commandSender.send(newValue ? "ON" : "OFF", for: widget, policy: .immediate) }
+                )
             }
         )) {
             HStack {
@@ -51,11 +51,6 @@ struct SwitchRow: View {
         .accessibilityValue(isOn ? "On" : "Off")
         .onChange(of: stateToken) {
             localIsOn = nil
-        }
-        .onAppear {
-            commandSender.confirmationHandler = { message, proceed in
-                pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-            }
         }
     }
 }

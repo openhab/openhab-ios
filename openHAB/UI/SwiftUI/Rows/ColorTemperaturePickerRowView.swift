@@ -87,7 +87,8 @@ private struct ColorTemperatureRowConfig {
 private func makeColorTemperatureRowContent(_ config: ColorTemperatureRowConfig) -> ColorTemperaturePickerRowContent {
     ColorTemperaturePickerRowContent(
         input: config.input,
-        iconInput: config.input.icon
+        iconInput: config.input.icon,
+        confirmer: config.viewModel.commandConfirmer
     ) { command, key in
         guard let itemName = config.input.itemName else { return }
         config.viewModel.sendCommand(
@@ -106,6 +107,8 @@ struct CustomSliderView: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    /// `false` leaves out the updates during a drag, so only the released value is reported.
+    var reportsWhileDragging = true
     let onEditingChanged: () -> Void
     let onDragStateChanged: (Bool) -> Void
 
@@ -142,7 +145,7 @@ struct CustomSliderView: View {
                                 let stepped = (raw / safeStep).rounded() * safeStep
                                 value = stepped.clamped(to: range)
                                 let now = Date()
-                                if now.timeIntervalSince(lastSendTime) > 0.2 {
+                                if reportsWhileDragging, now.timeIntervalSince(lastSendTime) > 0.2 {
                                     lastSendTime = now
                                     onEditingChanged()
                                 }
@@ -161,12 +164,14 @@ struct CustomSliderView: View {
 private struct ColorTemperaturePickerRowContent: View {
     let input: ColorTemperatureRowInput
     let iconInput: RowIconInput
+    let confirmer: CommandConfirmer
     let onSendCommand: (String, String) -> Void
     let onCancelPending: (String) -> Void
 
     @State private var selectedTemperature: Double = 2700 // Default warm white
     @State private var isDraggingSlider = false
     @State private var suppressNextServerSync = false
+    @State private var cancelCount = 0
 
     private let logger = Logger(subsystem: "org.openhab", category: "ColorTemperaturePickerRowView")
 
@@ -229,8 +234,13 @@ private struct ColorTemperaturePickerRowContent: View {
                             value: $selectedTemperature,
                             range: temperatureRange,
                             step: 100,
+                            reportsWhileDragging: !displayState.needsConfirmation,
                             onEditingChanged: {
-                                sendTemperatureCommand()
+                                confirmer.run(
+                                    confirming: displayState.commandConfirmMessage,
+                                    onCancel: { cancelCount += 1 },
+                                    action: { sendTemperatureCommand() }
+                                )
                             },
                             onDragStateChanged: { isDragging in
                                 isDraggingSlider = isDragging
@@ -257,6 +267,10 @@ private struct ColorTemperaturePickerRowContent: View {
                 return
             }
             selectedTemperature = loadCurrentTemperature(state: newState)
+        }
+        .onChange(of: cancelCount) {
+            // Read here instead of when the drag ended: the server state may have changed since.
+            selectedTemperature = loadCurrentTemperature(state: displayState.effectiveState)
         }
         .onDisappear {
             onCancelPending(input.colorTemperatureCommandKey)

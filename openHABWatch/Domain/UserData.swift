@@ -33,7 +33,8 @@ final class UserData {
     var showCertificateAlert = false
     var certificateErrorDescription = ""
     var isLoadingSitemap = false
-    var pendingCommandConfirmation: PendingCommandConfirmation?
+    /// Holds the commands the page's alert asks about. Rows send through it.
+    let commandConfirmer = CommandConfirmer()
 
     // Cache last successful widgets to prevent empty state during reconnections
     private var cachedWidgets: [OpenHABWidget] = []

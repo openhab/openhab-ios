@@ -259,6 +259,7 @@ private struct ColorPickerRowConfig {
 private func makeColorPickerRowContent(_ config: ColorPickerRowConfig) -> ColorPickerRowContent {
     ColorPickerRowContent(
         input: config.input,
+        confirmer: config.viewModel.commandConfirmer,
         onSendImmediate: { command in
             guard let itemName = config.input.itemName else { return }
             config.viewModel.sendCommand(command, for: itemName, policy: .immediate)
@@ -281,11 +282,12 @@ private func makeColorPickerRowContent(_ config: ColorPickerRowConfig) -> ColorP
 
 /// A button that sends `tapCommand` on a short press and `longPressCommand` after a 0.5 s hold,
 /// matching the openHAB BasicUI colorpicker behaviour (ON/OFF for tap, INCREASE/DECREASE for hold).
+/// Without a `longPressCommand` a hold counts as a tap.
 private struct BrightnessButton: View {
     let symbol: SFSymbol
     let accessibilityLabel: String
     let tapCommand: String
-    let longPressCommand: String
+    let longPressCommand: String?
     let onSend: (String) -> Void
 
     @State private var longPressTask: Task<Void, Never>?
@@ -313,7 +315,7 @@ private struct BrightnessButton: View {
     }
 
     private func pressStarted() {
-        guard longPressTask == nil else { return }
+        guard let longPressCommand, longPressTask == nil else { return }
         isLongPress = false
         longPressTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -338,6 +340,7 @@ private struct BrightnessButton: View {
 
 private struct ColorPickerRowContent: View {
     let input: ColorPickerRowInput
+    let confirmer: CommandConfirmer
     let onSendImmediate: (String) -> Void
     let onSendDebounced: (String) -> Void
     let onCancelPending: () -> Void
@@ -374,13 +377,16 @@ private struct ColorPickerRowContent: View {
                     symbol: .arrowtriangleDownCircle,
                     accessibilityLabel: "Decrease brightness",
                     tapCommand: "OFF",
-                    longPressCommand: "DECREASE",
-                    onSend: onSendImmediate
+                    longPressCommand: displayState.needsConfirmation ? nil : "DECREASE",
+                    onSend: sendConfirmed
                 )
 
                 Button {
                     triggerFeedback.toggle()
-                    isPresentingColorWheel = true
+                    // Asked once, before the wheel opens: its drags send many commands.
+                    confirmer.run(confirming: displayState.commandConfirmMessage) {
+                        isPresentingColorWheel = true
+                    }
                 } label: {
                     Circle()
                         .fill(selection.color)
@@ -400,8 +406,8 @@ private struct ColorPickerRowContent: View {
                     symbol: .arrowtriangleUpCircle,
                     accessibilityLabel: "Increase brightness",
                     tapCommand: "ON",
-                    longPressCommand: "INCREASE",
-                    onSend: onSendImmediate
+                    longPressCommand: displayState.needsConfirmation ? nil : "INCREASE",
+                    onSend: sendConfirmed
                 )
             } else {
                 Circle()
@@ -443,6 +449,12 @@ private struct ColorPickerRowContent: View {
         let saturationPercent = Int((selection.saturation * 100).rounded())
         let brightnessPercent = Int((selection.brightness * 100).rounded())
         return "Hue \(huePercent) percent, saturation \(saturationPercent) percent, brightness \(brightnessPercent) percent"
+    }
+
+    private func sendConfirmed(_ command: String) {
+        confirmer.run(confirming: input.displayState.commandConfirmMessage) {
+            onSendImmediate(command)
+        }
     }
 
     private func sendColorCommand() {

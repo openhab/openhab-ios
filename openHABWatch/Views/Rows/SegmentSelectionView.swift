@@ -17,10 +17,13 @@ struct SegmentSelectionView: View {
     let stateToken: String
     @Binding var selectedIndex: Int?
     @Environment(\.dismiss) private var dismiss
-    @Environment(UserData.self) var pageData
     @State private var pressedIndex: Int?
+    /// Decided when the press starts: the press can change the item, and with it the message.
+    @State private var asksOnRelease = false
     @State private var viewModel: WidgetRowViewModel
     @State private var commandSender = WidgetCommandDispatcher()
+    /// Its own, because the page's alert cannot show over this pushed view.
+    @State private var commandConfirmer = CommandConfirmer()
 
     var body: some View {
         ScrollView {
@@ -48,11 +51,7 @@ struct SegmentSelectionView: View {
             viewModel.update(from: widget)
             selectedIndex = viewModel.selectedIndex
         }
-        .onAppear {
-            commandSender.confirmationHandler = { message, proceed in
-                pageData.pendingCommandConfirmation = PendingCommandConfirmation(message: message, onConfirm: proceed)
-            }
-        }
+        .commandConfirmationAlert(commandConfirmer)
     }
 
     init(widget: OpenHABWidget, stateToken: String, selectedIndex: Binding<Int?>) {
@@ -74,16 +73,29 @@ struct SegmentSelectionView: View {
 
     private func pressReleaseButton(for mapping: OpenHABWidgetMapping, at index: Int) -> some View {
         optionLabel(for: mapping, at: index, isPressed: pressedIndex == index)
+            .opacity(widget.displayState.isPressReleaseBlocked(for: mapping) ? 0.4 : 1)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
                         if pressedIndex != index {
+                            let displayState = widget.displayState
+                            guard !displayState.isPressReleaseBlocked(for: mapping) else { return }
                             pressedIndex = index
+                            // The question comes on release, an alert would end the press.
+                            asksOnRelease = displayState.needsConfirmation
+                            guard !asksOnRelease else { return }
                             commandSender.sendPress(mapping.command, for: widget)
                         }
                     }
                     .onEnded { _ in
+                        guard pressedIndex == index else { return }
                         pressedIndex = nil
+                        guard !asksOnRelease else {
+                            commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+                                commandSender.send(mapping.command, for: widget, policy: .immediate)
+                            }
+                            return
+                        }
                         commandSender.sendRelease(mapping.releaseCommand, for: widget)
                     }
             )
@@ -129,8 +141,9 @@ struct SegmentSelectionView: View {
     }
 
     private func selectOption(at index: Int) {
-        selectedIndex = index
-        if let selectedCommand = viewModel.mappings[safe: index]?.command {
+        guard let selectedCommand = viewModel.mappings[safe: index]?.command else { return }
+        commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            selectedIndex = index
             commandSender.send(
                 selectedCommand,
                 for: widget,
