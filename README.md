@@ -228,9 +228,10 @@ Any non global app specific settings will be applied to the current home.
 
 <table>
 <tr>
-<td align="center"><img alt="CarPlay with buttons across the top" src="./doc/carplay-icon-tabs.png" width="266"><br>Buttons</td>
-<td align="center"><img alt="CarPlay with tabs" src="./doc/carplay-text-tabs.png" width="266"><br>Tabs</td>
-<td align="center"><img alt="CarPlay as one list" src="./doc/carplay-simple.png" width="266"><br>Simple list</td>
+<td align="center"><img alt="CarPlay with big buttons" src="./doc/carplay-big-buttons.png" width="200"><br>Big buttons</td>
+<td align="center"><img alt="CarPlay with buttons across the top" src="./doc/carplay-icon-tabs.png" width="200"><br>Buttons on top</td>
+<td align="center"><img alt="CarPlay with tabs" src="./doc/carplay-text-tabs.png" width="200"><br>Tabs</td>
+<td align="center"><img alt="CarPlay as one list" src="./doc/carplay-simple.png" width="200"><br>Simple list</td>
 </tr>
 </table>
 
