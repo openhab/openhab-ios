@@ -13,7 +13,12 @@
 # Uncomment the line if you want fastlane to automatically update itself
 # update_fastlane
 
+require 'open3'
+
 default_platform(:ios)
+
+# The size of the screenshots of the unfolded iPhone Duo. Its inner display is a landscape display.
+DUO_OPEN_SIZE = [2853, 2007].freeze
 
 # The simulator of the Apple Watch screenshots: 422 x 514 pixels, the size of the Ultra 3 and 4.
 # It has to be paired with an iPhone simulator.
@@ -28,6 +33,40 @@ def screenshot_languages_of_snapfile
     File.read(File.join(FastlaneCore::FastlaneFolder.path, 'Snapfile'))[/^languages\(\[(.*?)\]\)/m, 1].to_s.scan(/"([^"]+)"/).flatten
 end
 
+def screenshot_launch_arguments_of_snapfile
+    File.read(File.join(FastlaneCore::FastlaneFolder.path, 'Snapfile'))[/^launch_arguments\(\[(.*?)\]\)/m, 1].to_s.scan(/"([^"]+)"/).flatten
+end
+
+# snapshot writes the launch arguments of its last run to a cache file, and setupSnapshot of the UI tests reads them,
+# also when the tests run in Xcode. Writes those of the Snapfile back, so that -screenshotShots or -screenshotUnfolded
+# of one lane do not apply to later runs.
+def reset_snapshot_launch_arguments
+    File.write(File.join(Dir.home, 'Library/Caches/tools.fastlane/snapshot-launch_arguments.txt'), screenshot_launch_arguments_of_snapfile.first.to_s)
+end
+
+# The comma separated names of the shots option of a lane, such as "07_Charts,03_LivingRoom", or nil for all shots
+def screenshot_names_of_option(value)
+    names = value.to_s.split(',').map(&:strip).reject(&:empty?)
+    names.empty? ? nil : names
+end
+
+# Runs the block and unfolds the iPhone Duo simulator with hinge whenever it is booted and not unfolded.
+# Snapshot restarts the simulator for every language and appearance, and the restart folds it again.
+def with_unfolded_duo(udid)
+    done = false
+    unfolder = Thread.new do
+        until done
+            angle, status = Open3.capture2e('hinge', '-d', udid, 'get')
+            Open3.capture2e('hinge', '-d', udid, 'open') if status.success? && angle.to_f < 180
+            sleep 2
+        end
+    end
+    yield
+ensure
+    done = true
+    unfolder&.join
+end
+
 platform :ios do
     before_all do |lane, options|
         if is_ci? && "#{lane}" != "unittests"
@@ -36,10 +75,11 @@ platform :ios do
             )
         end
 
-        if !ENV['ASC_API_KEY_ID'].nil? && !ENV['ASC_API_KEY_ISSUER_ID'].nil? && !ENV['ASC_API_KEY'].nil?
+        # An individual API key has no issuer ID: leave ASC_API_KEY_ISSUER_ID unset for it
+        if !ENV['ASC_API_KEY_ID'].nil? && !ENV['ASC_API_KEY'].nil?
             app_store_connect_api_key(
                 key_id: ENV['ASC_API_KEY_ID'],
-                issuer_id: ENV['ASC_API_KEY_ISSUER_ID'],
+                issuer_id: ENV['ASC_API_KEY_ISSUER_ID'].to_s.empty? ? nil : ENV['ASC_API_KEY_ISSUER_ID'],
                 key_content: ENV['ASC_API_KEY'],
                 duration: 1200,
                 in_house: false
@@ -64,10 +104,46 @@ platform :ios do
         watch_screenshots(checked: true)
     end
 
-    desc 'Generate the screenshots of the open iPhone Duo (2007 x 2853) and add them to fastlane/screenshots. Unfold the simulator first, in Device Hub with its resize mode, because there is no command for it.'
-    lane :duo_open_screenshots do
+    desc 'Take some of the iPhone and iPad screenshots again and replace them in fastlane/screenshots, keeping all other files. Options: shots (required, comma separated, e.g. shots:07_Charts,03_LivingRoom), devices (comma separated, the Snapfile has the default). Runs only the appearances the shots need. Stops if a shot was not taken.'
+    lane :retake_screenshots do |options|
+        shots = screenshot_names_of_option(options[:shots])
+        UI.user_error!('Name the shots to take again, e.g.: fastlane retake_screenshots shots:07_Charts,03_LivingRoom') unless shots
+        devices = options[:devices] && options[:devices].split(',').map(&:strip)
+        check_screenshot_simulators(devices: devices)
+        capture_screenshot_set(devices: devices, shots: shots)
+    end
+
+    desc 'Generate the screenshots of the open iPhone Duo (landscape, 2853 x 2007) and add them to fastlane/screenshots. Needs hinge (brew install artemnovichkov/tap/hinge), which unfolds the simulator after each restart by snapshot. Stops at once if hinge is missing, and at the end if a screenshot does not have the size of the unfolded display. Option: shots (comma separated) to take only these again and keep the other files.'
+    lane :duo_open_screenshots do |options|
         check_screenshot_simulators(devices: ['iPhone Duo'])
-        capture_screenshot_set(devices: ['iPhone Duo'], name_suffix: ' (open)')
+        unless system('command -v hinge > /dev/null 2>&1')
+            UI.user_error!('hinge is needed to unfold the iPhone Duo simulator. Install it with: brew install artemnovichkov/tap/hinge')
+        end
+
+        duo = JSON.parse(sh('xcrun', 'simctl', 'list', 'devices', 'available', '-j', log: false))['devices'].values.flatten.find { |device| device['name'] == 'iPhone Duo' }
+        with_unfolded_duo(duo['udid']) do
+            capture_screenshot_set(devices: ['iPhone Duo'], name_suffix: ' (open)', shots: screenshot_names_of_option(options[:shots]), unfolded: true)
+        end
+
+        # XCUIScreen gives the landscape inner display as a portrait image that is one pixel short in each direction:
+        # turn it a quarter clockwise and scale it to the size of the display
+        screenshots = Dir.glob(File.join(File.expand_path(FastlaneCore::FastlaneFolder.path), 'screenshots', '*', 'iPhone Duo (open)-*.png'))
+        pixel_size = lambda do |file|
+            output, = Open3.capture2('sips', '-g', 'pixelWidth', '-g', 'pixelHeight', file)
+            output.scan(/pixel(?:Width|Height): (\d+)/).flatten.map(&:to_i)
+        end
+        screenshots.each do |file|
+            width, height = pixel_size.call(file)
+            Open3.capture2e('sips', '-r', '90', file) if height > width
+            width, height = pixel_size.call(file)
+            if [width, height] != DUO_OPEN_SIZE && (width - DUO_OPEN_SIZE[0]).abs <= 2 && (height - DUO_OPEN_SIZE[1]).abs <= 2
+                Open3.capture2e('sips', '-z', DUO_OPEN_SIZE[1].to_s, DUO_OPEN_SIZE[0].to_s, file)
+            end
+        end
+
+        # A test that started before the simulator was unfolded has taken its shots of the cover display
+        wrong = screenshots.reject { |file| pixel_size.call(file) == DUO_OPEN_SIZE }
+        UI.user_error!("These screenshots do not have the size of the unfolded display #{DUO_OPEN_SIZE.join(' x ')}:\n- #{wrong.join("\n- ")}") unless wrong.empty?
     end
 
     desc 'Generate the Apple Watch screenshots with the Watch UI test and add them to fastlane/screenshots. The app shows demo.openhab.org, so they are the same in every language.'
@@ -111,43 +187,82 @@ platform :ios do
         FileUtils.rm_rf(result_dir)
     end
 
-    desc 'Take the screenshots of the iPhone and iPad UI test once light and once dark and keep the light or dark version of each shot. Options: devices (the Snapfile has the default), name_suffix (added to the device name of the files).'
+    desc 'Take the screenshots of the iPhone and iPad UI test once light and once dark and keep the light or dark version of each shot. Options: devices (the Snapfile has the default), name_suffix (added to the device name of the files), shots (only these, the other files stay), unfolded (the tests wait until the iPhone Duo is unfolded).'
     private_lane :capture_screenshot_set do |options|
         # The UI test captures every shot in the appearance the simulator has, so it runs once per
         # appearance and each shot is taken from the run with the appearance it should have in the App Store.
-        # The numbers are those of the names in OpenHABUITests.testShots.
+        # The numbers are those of the names in OpenHABUITests.testShots and ShortcutsScreenshotUITests.
         ENV['FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT'] ||= '60'
-        dark_shots = %w[05_LivingRoom 06_Floorplan 07_Charts 08_Energy]
+        dark_shots = %w[03_LivingRoom 06_Floorplan 07_Charts 08_Energy]
+        shortcut_shot = '11_Shortcut'
+        shots = options[:shots]
         fastlane_dir = File.expand_path(FastlaneCore::FastlaneFolder.path)
         raw_dir = File.join(fastlane_dir, 'screenshots_raw')
         final_dir = File.join(fastlane_dir, 'screenshots')
+
+        # The UI tests read these arguments through the launch arguments of snapshot. They are added to
+        # those of the Snapfile, because snapshot runs the tests once for each entry of launch_arguments.
+        test_arguments = []
+        test_arguments << "-screenshotShots #{shots.join(',')}" if shots
+        test_arguments << '-screenshotUnfolded YES' if options[:unfolded]
+        launch_arguments = screenshot_launch_arguments_of_snapfile.map { |arguments| ([arguments] + test_arguments).join(' ') }
+
+        # Only the tests and appearances of the shots
+        only_testing = []
+        only_testing << 'openHABUITests/OpenHABUITests/testShots' if shots.nil? || shots.any? { |shot| shot != shortcut_shot }
+        only_testing << 'openHABUITests/ShortcutsScreenshotUITests/testGoodNightShortcut' if shots.nil? || shots.include?(shortcut_shot)
+        appearances = %w[light dark].select { |appearance| shots.nil? || shots.any? { |shot| dark_shots.include?(shot) == (appearance == 'dark') } }
 
         # snapshot collects the shots of the simulators in a cache that it does not clear itself,
         # so shots of devices that are no longer in the Snapfile would end up in the output
         cache_dir = File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots')
 
         FileUtils.rm_rf(raw_dir)
-        %w[light dark].each do |appearance|
-            FileUtils.rm_rf(cache_dir)
-            capture_screenshots(
-                workspace: 'openHAB.xcworkspace',
-                scheme: 'openHABUITests',
-                devices: options[:devices],
-                dark_mode: appearance == 'dark',
-                output_directory: File.join(raw_dir, appearance),
-                clear_previous_screenshots: true
-            )
+        begin
+            appearances.each do |appearance|
+                FileUtils.rm_rf(cache_dir)
+                capture_screenshots(
+                    workspace: 'openHAB.xcworkspace',
+                    scheme: 'openHABUITests',
+                    devices: options[:devices],
+                    launch_arguments: launch_arguments,
+                    only_testing: only_testing,
+                    dark_mode: appearance == 'dark',
+                    # One build folder for both appearances and every language, so that only the first run builds the app.
+                    # Without it snapshot builds in a new temporary folder on each call. It must be outside of the repository,
+                    # because Xcode would read the Swift packages checked out in it as part of the workspace.
+                    derived_data_path: File.join(Dir.home, 'Library/Caches/tools.fastlane/screenshots_derived'),
+                    # After the tests xcodebuild waits 10 minutes for a sysdiagnose of the simulator that does not answer
+                    xcargs: '-collect-test-diagnostics never',
+                    output_directory: File.join(raw_dir, appearance),
+                    clear_previous_screenshots: true
+                )
+            rescue FastlaneCore::Interface::FastlaneTestFailure => e
+                # A failed test on one device must not stop the other appearance or lose the shots that were taken.
+                # The summary below shows what was taken.
+                UI.important("Tests failed in the #{appearance} run, the shots that were taken are kept: #{e.message}")
+            end
+        ensure
+            reset_snapshot_launch_arguments unless test_arguments.empty?
         end
 
         # raw/<appearance>/<locale>/<device>-<number>_<name>.png
+        taken = []
+        taken_by = Hash.new { |hash, key| hash[key] = [] }
         Dir.glob(File.join(raw_dir, '*', '*', '*.png')).each do |file|
             appearance, locale = file.delete_prefix("#{raw_dir}/").split('/')
             shot = File.basename(file)[/(\d+_\w+)\.png\z/, 1]
             next unless dark_shots.include?(shot) == (appearance == 'dark')
+            next if shots && !shots.include?(shot)
 
+            taken << shot
+            taken_by["#{locale} #{File.basename(file).sub(/-\d+_\w+\.png\z/, '')}#{options[:name_suffix]}"] << shot
             FileUtils.mkdir_p(File.join(final_dir, locale))
             FileUtils.cp(file, File.join(final_dir, locale, File.basename(file).sub(/-(\d+_\w+\.png)\z/, "#{options[:name_suffix]}-\\1")))
         end
+        taken_by.keys.sort.each { |key| UI.message("Taken for #{key}: #{taken_by[key].sort.join(', ')}") }
+        missing = (shots || []) - taken
+        UI.user_error!("No device took these shots, check their names and the test results: #{missing.join(', ')}") unless missing.empty?
         FileUtils.rm_rf(raw_dir)
     end
 
@@ -178,9 +293,9 @@ platform :ios do
     desc 'Check what the upload of the screenshots needs and list what is missing: the API key variables, screenshots in every language, and an editable app version in App Store Connect that is the version of Version.xcconfig.'
     private_lane :check_screenshot_upload do |options|
         problems = []
-        missing_variables = %w[ASC_API_KEY ASC_API_KEY_ID ASC_API_KEY_ISSUER_ID].select { |name| ENV[name].to_s.empty? }
+        missing_variables = %w[ASC_API_KEY ASC_API_KEY_ID].select { |name| ENV[name].to_s.empty? }
         unless missing_variables.empty?
-            problems << "The App Store Connect API key is read from the environment variables ASC_API_KEY, ASC_API_KEY_ID and ASC_API_KEY_ISSUER_ID, as in the beta lane. Not set: #{missing_variables.join(', ')}."
+            problems << "The App Store Connect API key is read from the environment variables ASC_API_KEY and ASC_API_KEY_ID, plus ASC_API_KEY_ISSUER_ID for a team key (not for an individual key), as in the beta lane. Not set: #{missing_variables.join(', ')}."
         end
 
         screenshots_path = options[:screenshots_path]
