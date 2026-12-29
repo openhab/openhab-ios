@@ -12,8 +12,15 @@
 import Foundation
 
 public struct OpenHABServerProperties: Decodable, Sendable {
+    struct RuntimeInfo: Decodable {
+        /// The version of openHAB, e.g. "5.2.4".
+        let version: String?
+    }
+
+    /// The version of the REST API, e.g. "8". For the version of openHAB see `openHABVersion`.
     public let version: String?
     let links: [OpenHABLink]
+    var runtimeInfo: RuntimeInfo?
 
     public var habPanelUrl: String? {
         linkUrl(byType: "habpanel")
@@ -38,20 +45,15 @@ extension OpenHABServerProperties {
     init(_ rootBean: Components.Schemas.RootBean) {
         self.init(
             version: rootBean.version,
-            links: rootBean.links?.compactMap { OpenHABLink($0) } ?? []
+            links: rootBean.links?.compactMap { OpenHABLink($0) } ?? [],
+            runtimeInfo: rootBean.runtimeInfo.map { .init(version: $0.version) }
         )
     }
 }
 
 public extension OpenHABServerProperties {
-    var majorVersion: Int? {
-        guard let version else { return nil }
-        let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(separator: ".")
-        return Int(parts.first ?? "")
-    }
-
-    func hasSseSupport() -> Bool {
-        SitemapUpdatePolicy.usesEvents(serverVersion: majorVersion)
+    /// The version of openHAB. Nil if the server does not say.
+    var openHABVersion: OpenHABVersion? {
+        runtimeInfo?.version.flatMap { OpenHABVersion($0) }
     }
 }

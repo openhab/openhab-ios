@@ -416,7 +416,12 @@ struct OpenHABRootView: View {
                 }
                 if let json = env["UITestServer"],
                    let server = UITestServerFixture(json: json) {
-                    menuData.injectForUITest(server: server.server, pages: server.menuPages, sitemaps: server.menuSitemaps)
+                    menuData.injectForUITest(
+                        server: server.server,
+                        pages: server.menuPages,
+                        sitemaps: server.menuSitemaps,
+                        signInRefused: server.refusesSignIn == true ? [.pages, .sitemaps, .tiles] : []
+                    )
                 }
                 #endif
                 ImageDownloader.default.authenticationChallengeResponder = networkService
@@ -805,8 +810,7 @@ private extension OpenHABRootView {
     }
 
     func persistDefaultViewIfNeeded(_ viewName: String) {
-        guard !(cachedHomePrefs?.demomode ?? false) else { return }
-        guard cachedHomePrefs?.defaultView != viewName else { return }
+        guard !(cachedHomePrefs?.demomode ?? false), cachedHomePrefs?.defaultView != viewName else { return }
         let capturedViewName = viewName
         Task {
             await Preferences.shared.modifyActiveHome { @Sendable prefs in prefs.defaultView = capturedViewName }

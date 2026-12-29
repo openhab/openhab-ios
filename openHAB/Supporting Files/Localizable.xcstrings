@@ -825,6 +825,59 @@
         }
       }
     },
+    "Access problem" : {
+      "comment" : "A row of the menu, in place of the entries of a section, when the server answers 401. Tapping it explains more.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Zugriffsproblem"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Problema de acceso"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Käyttöoikeusongelma"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Problème d’accès"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Problema di accesso"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Tilgangsproblem"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Toegangsprobleem"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Проблема с доступом"
+          }
+        }
+      }
+    },
     "Action" : {
       "comment" : "Parameter title for an action in app intents.",
       "localizations" : {
@@ -23356,6 +23409,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Время ожидания подключения истекло. Попробуйте позже."
+          }
+        }
+      }
+    },
+    "The server refused the sign-in, so these entries cannot be shown. Check the credentials in the connection settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Der Server hat die Anmeldung abgelehnt, daher können diese Einträge nicht angezeigt werden. Prüfe die Zugangsdaten in den Verbindungseinstellungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "El servidor ha rechazado el inicio de sesión, por lo que no se pueden mostrar estas entradas. Comprueba las credenciales en los ajustes de conexión."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Palvelin hylkäsi kirjautumisen, joten näitä kohteita ei voida näyttää. Tarkista tunnukset yhteysasetuksista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Le serveur a refusé la connexion, ces entrées ne peuvent donc pas être affichées. Vérifiez les identifiants dans les réglages de connexion."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Il server ha rifiutato l’accesso, quindi queste voci non possono essere mostrate. Controlla le credenziali nelle impostazioni di connessione."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Serveren avviste påloggingen, så disse oppføringene kan ikke vises. Kontroller legitimasjonen i tilkoblingsinnstillingene."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "De server heeft de aanmelding geweigerd, dus deze items kunnen niet worden getoond. Controleer de inloggegevens in de verbindingsinstellingen."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Сервер отклонил вход, поэтому эти пункты не могут быть показаны. Проверьте учётные данные в настройках подключения."
           }
         }
       }

@@ -542,20 +542,21 @@ public actor NetworkTracker {
         }
     }
 
-    private func fetchProxyURL(for config: ConnectionConfiguration) async -> URL? {
+    /// The URL a cloud serves the user's openHAB from, nil for a connection that is no cloud.
+    /// `sessionConfiguration` is for tests, which answer the request themselves.
+    func fetchProxyURL(for config: ConnectionConfiguration, sessionConfiguration: URLSessionConfiguration = .default) async -> URL? {
         guard config.isCloudConnection,
               let baseURL = URL(string: config.url) else { return nil }
         let proxyEndpoint = baseURL.appendingPathComponent("api/v1/proxyurl")
-        var request = URLRequest(url: proxyEndpoint)
-        request.timeoutInterval = 5
-        if !config.username.isEmpty, !config.password.isEmpty {
-            request.setValue(
-                basicAuthHeader(username: config.username, password: config.password),
-                forHTTPHeaderField: "Authorization"
-            )
-        }
+        // The connection's own client, for its certificates and credentials.
+        let client = HTTPClient(
+            connectionConfiguration: config,
+            sessionConfiguration: sessionConfiguration,
+            delegate: HTTPClientDelegate(with: config)
+        )
+        defer { client.session.finishTasksAndInvalidate() }
         do {
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, _): (Data, URLResponse) = try await client.doRequest(baseURL: proxyEndpoint, timeout: 5, type: .data)
             let json = try JSONDecoder().decode([String: String].self, from: data)
             if let urlString = json["url"] {
                 return URL(string: urlString)

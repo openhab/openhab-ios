@@ -18,7 +18,7 @@ private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "org.open
 @MainActor
 extension SitemapPageViewModel {
     func shouldUseSSE() -> Bool {
-        ssePreferred && serverProperties?.hasSseSupport() == true
+        ssePreferred && serverProperties != nil
     }
 
     func startSSE(sitemap: String, pageId: String) async {

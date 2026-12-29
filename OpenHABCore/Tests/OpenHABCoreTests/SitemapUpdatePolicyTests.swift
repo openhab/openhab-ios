@@ -14,13 +14,6 @@ import Foundation
 import Testing
 
 struct SitemapUpdatePolicyTests {
-    @Test("Follows sitemap events from openHAB 3", arguments: [
-        (nil, false), (2, false), (3, true), (5, true)
-    ] as [(Int?, Bool)])
-    func usesEvents(serverVersion: Int?, expected: Bool) {
-        #expect(SitemapUpdatePolicy.usesEvents(serverVersion: serverVersion) == expected)
-    }
-
     @Test("Falls back to long polling when the server can't send events, whether connected before or not", arguments: [false, true])
     func fallsBackWhenUnsupported(hasConnected: Bool) {
         #expect(SitemapUpdatePolicy.shouldFallBackToLongPolling(after: SitemapSseError.unsupported, hasConnected: hasConnected))

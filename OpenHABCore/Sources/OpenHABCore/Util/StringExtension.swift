@@ -79,10 +79,6 @@ public extension String {
 
     internal func toItemType() -> OpenHABItem.ItemType? {
         var typeString: String = self
-        // Earlier OH2 versions returned e.g. 'Switch' as 'SwitchItem'
-        if hasSuffix("Item") {
-            typeString = String(dropLast(4))
-        }
         // types can have subtypes (e.g. 'Number:Temperature'); split off those
         let firstColon = firstIndex(of: ":")
         if let firstColon {

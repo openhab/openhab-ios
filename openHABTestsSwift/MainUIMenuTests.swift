@@ -16,7 +16,7 @@ import Testing
 
 @Suite("MainUIMenu")
 struct MainUIMenuTests {
-    private let signInServer = MainUIServer(majorVersion: 5, endpoints: ["auth", "items", "things", "rules", "ui", "addons"])
+    private let signInServer = MainUIServer(version: OpenHABVersion(major: 5, minor: 2), endpoints: ["auth", "items", "things", "rules", "ui", "addons"])
     private let ann = OHBridgeUser(name: "ann", roles: ["user"])
     private let admin = OHBridgeUser(name: "root", roles: ["administrator"])
 
@@ -33,7 +33,7 @@ struct MainUIMenuTests {
 
     @Test("A server without the auth endpoint has no sign-in, so everybody is an administrator")
     func openWithoutAuthEndpoint() {
-        let server = MainUIServer(majorVersion: 4, endpoints: ["items"])
+        let server = MainUIServer(version: OpenHABVersion(major: 4, minor: 3), endpoints: ["items"])
         let access = MainUIAccess(server: server, auth: nil)
         #expect(access == .open)
         #expect(access?.isAdministrator == true)
@@ -86,19 +86,21 @@ struct MainUIMenuTests {
 
     // MARK: - Entries
 
-    @Test("Chat is there from openHAB 5")
-    func chatFromFive() {
+    @Test("Chat is there from openHAB 5.2")
+    func chatFromFiveTwo() {
         #expect(MainUIMenu.chatEntry(server: signInServer)?.path == "/chat/")
-        #expect(MainUIMenu.chatEntry(server: MainUIServer(majorVersion: 4, endpoints: [])) == nil)
+        #expect(MainUIMenu.chatEntry(server: MainUIServer(version: OpenHABVersion(major: 4, minor: 3), endpoints: [])) == nil)
+        #expect(MainUIMenu.chatEntry(server: MainUIServer(version: OpenHABVersion(major: 5, minor: 1), endpoints: [])) == nil)
+        #expect(MainUIMenu.chatEntry(server: MainUIServer(version: nil, endpoints: [])) == nil)
         #expect(MainUIMenu.chatEntry(server: nil) == nil)
     }
 
     @Test("Administration lists each entry whose endpoints the server offers, with Main UI's trailing slashes")
     func administrationEntries() {
         #expect(MainUIMenu.administrationEntries(server: signInServer).map(\.path) == ["/settings/", "/addons/", "/developer/"])
-        let minimal = MainUIServer(majorVersion: 4, endpoints: ["rules"])
+        let minimal = MainUIServer(version: OpenHABVersion(major: 4, minor: 3), endpoints: ["rules"])
         #expect(MainUIMenu.administrationEntries(server: minimal).map(\.path) == ["/settings/"])
-        #expect(MainUIMenu.administrationEntries(server: MainUIServer(majorVersion: 4, endpoints: [])).isEmpty)
+        #expect(MainUIMenu.administrationEntries(server: MainUIServer(version: OpenHABVersion(major: 4, minor: 3), endpoints: [])).isEmpty)
     }
 
     @Test("Help & About opens Main UI's about page")
@@ -106,11 +108,12 @@ struct MainUIMenuTests {
         #expect(MainUIMenu.aboutEntry.path == "/about/")
     }
 
-    @Test("A server's root resource lists its endpoints as links")
-    func endpointsFromRoot() throws {
-        let json = #"{"version":"4.3.0","links":[{"type":"items","url":"http://h/rest/items"},{"type":"auth","url":"http://h/rest/auth"}]}"#
+    /// The `version` of the root resource is that of the REST API: 8 for openHAB 4.3, too.
+    @Test("A server's root resource tells its openHAB version and lists its endpoints as links")
+    func serverFromRoot() throws {
+        let json = #"{"version":"8","runtimeInfo":{"version":"4.3.0","buildString":"Release Build"},"links":[{"type":"items","url":"http://h/rest/items"},{"type":"auth","url":"http://h/rest/auth"}]}"#
         let server = try MainUIServer(JSONDecoder().decode(OpenHABServerProperties.self, from: Data(json.utf8)))
-        #expect(server.majorVersion == 4)
+        #expect(server.version == OpenHABVersion(major: 4, minor: 3))
         #expect(server.endpoints == ["items", "auth"])
         #expect(!server.hasChat)
     }

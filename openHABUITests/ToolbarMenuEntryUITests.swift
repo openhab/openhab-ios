@@ -195,9 +195,65 @@ final class ToolbarMenuEntryUITests: XCTestCase {
         choose(aboutRow, named: "About")
     }
 
+    /// Without this the pages would be missing without a word.
+    func testMenuSaysThatTheServerRefusedTheSignIn() {
+        app.launchEnvironment["UITestServer"] = """
+        {"version":"5.0.0","endpoints":["items"],"refusesSignIn":true}
+        """
+        launch()
+        app.buttons["HamburgerButton"].tap()
+        let symbol = app.buttons["PagesSignInRefused"]
+        XCTAssertTrue(symbol.waitForExistence(timeout: 5), "The menu shows that the sign-in was refused")
+        XCTAssertEqual(symbol.label, "Access problem", "The row says what it is about")
+        XCTAssertFalse(homeRow.exists, "It takes the place of Home and of the pages")
+        // Each section says so itself: any of them can be hidden or collapsed.
+        for section in ["Sitemaps", "Tiles"] {
+            let row = app.buttons["\(section)SignInRefused"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "The section '\(section)' shows that the sign-in was refused")
+            XCTAssertEqual(row.label, "Access problem")
+        }
+
+        symbol.tap()
+        let explanation = app.staticTexts["PagesSignInRefusedExplanation"]
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5), "Tapping the symbol explains it")
+        XCTAssertTrue(explanation.label.contains("refused the sign-in"), "It says what happened: '\(explanation.label)'")
+        XCTAssertFalse(
+            explanation.frame.intersects(symbol.frame),
+            "The explanation \(explanation.frame) does not cover the symbol \(symbol.frame) it belongs to"
+        )
+        XCTAssertGreaterThanOrEqual(explanation.frame.minY, symbol.frame.maxY - 1, "The explanation is below the symbol")
+    }
+
     /// The settings open over the menu, which stays.
     func testAppSettingsEntryShowsSomething() {
         launch()
         choose(menuIsOpen, named: "App Settings", leavesMenu: false)
+    }
+
+    /// An `f7:` icon is text in an icon font, which must not become part of what the row is called.
+    func testPageIconsAreNotReadOut() {
+        app.launchEnvironment["UITestServer"] = """
+        {"version":"5.0.0","endpoints":["ui"],"pages":[\
+        {"uid":"f7","label":"Framework7 Page","icon":"f7:house"},\
+        {"uid":"oh","label":"Dryer Page","icon":"oh:dryer"},\
+        {"uid":"material","label":"Material Page","icon":"material:settings"},\
+        {"uid":"iconify","label":"Iconify Page","icon":"iconify:mdi:tumble-dryer"}],\
+        "sitemaps":[{"name":"home","label":"UITest Sitemap","icon":"washingmachine"}]}
+        """
+        launch()
+        app.buttons["HamburgerButton"].tap()
+
+        for label in ["Framework7 Page", "Dryer Page", "Material Page", "Iconify Page"] {
+            let row = app.buttons.matching(identifier: label).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20), "'\(label)' is in the menu")
+            XCTAssertEqual(row.label, label, "The row is called what the page is called")
+        }
+
+        // The icons come from the network, so what they look like is for a person to judge.
+        pause(3)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Menu page icons"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 }

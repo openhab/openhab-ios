@@ -56,7 +56,6 @@ public actor OpenAPIService {
     private var client: any APIProtocol
     private var url: URL?
     private var longPolling = false
-    private var connectionConfiguration: ConnectionConfiguration
     /// Retained for lifecycle control only — URLSessionTransport does not call invalidateAndCancel()
     /// when it deallocates, so without this reference the session's threads and sockets would leak.
     /// Do not remove: deinit relies on this property to tear down the session.
@@ -65,7 +64,6 @@ public actor OpenAPIService {
     /// Creates a new client for OpenAPIService.
     public init(client: any APIProtocol) {
         self.client = client
-        connectionConfiguration = ConnectionConfiguration(url: "", username: "", password: "")
     }
 
     public init(connectionConfiguration: ConnectionConfiguration,
@@ -73,7 +71,6 @@ public actor OpenAPIService {
         guard !connectionConfiguration.url.isEmpty else {
             throw OpenHABSitemapError.invalidConnectionConfiguration
         }
-        self.connectionConfiguration = connectionConfiguration
         let delegate = HTTPClientDelegate(with: connectionConfiguration)
         let config = URLSessionConfiguration.default
         switch serviceConfiguration {
@@ -162,14 +159,15 @@ public actor OpenAPIService {
 
 public extension OpenAPIService {
     func openHABSitemaps() async throws -> [OpenHABSitemap] {
-        // swiftformat:disable:next redundantSelf
-        guard let url else { throw OpenAPIServiceError.noRootURL }
-
-        Logger.openAPIService.log("Trying to getSitemaps for: \(url.debugDescription, privacy: .public)")
+        // A service made from a client has no URL, and needs none to ask.
+        let root = url?.absoluteString ?? "its client"
+        Logger.openAPIService.log("Trying to getSitemaps for: \(root, privacy: .public)")
         let response = try await client.getSitemaps(.init())
         switch response {
         case let .ok(okresponse):
             return try okresponse.body.json.map(OpenHABSitemap.init)
+        case .undocumented(statusCode: 401, _):
+            throw OpenAPIServiceError.unAuthorized
         case let .undocumented(statusCode, undocumentedPayload):
             throw OpenAPIServiceError.undocumented(statusCode: statusCode, undocumentedPayload: undocumentedPayload)
         }
@@ -178,56 +176,30 @@ public extension OpenAPIService {
 
 public extension OpenAPIService {
     func getUITiles() async throws -> [OpenHABUiTile] {
-        try await client.getUITiles(.init())
-            .ok.body.json
-            .map(OpenHABUiTile.init)
+        let response = try await client.getUITiles(.init())
+        switch response {
+        case let .ok(okresponse):
+            return try okresponse.body.json.map(OpenHABUiTile.init)
+        case .undocumented(statusCode: 401, _):
+            throw OpenAPIServiceError.unAuthorized
+        case let .undocumented(statusCode, undocumentedPayload):
+            throw OpenAPIServiceError.undocumented(statusCode: statusCode, undocumentedPayload: undocumentedPayload)
+        }
     }
 
+    /// The pages of the Main UI that show in its sidebar, in their order.
     func getUIPages(rootUrl: String) async throws -> [OpenHABUIPage] {
-        guard let base = url else { throw OpenAPIServiceError.noRootURL }
-        let endpoint = base.appending(path: "/rest/ui/components/ui:page")
-        var request = URLRequest(url: endpoint)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if !connectionConfiguration.username.isEmpty {
-            request.setValue(
-                basicAuthHeader(username: connectionConfiguration.username, password: connectionConfiguration.password),
-                forHTTPHeaderField: "Authorization"
-            )
+        let response = try await client.getRegisteredUIComponentsInNamespace(path: .init(namespace: "ui:page"))
+        switch response {
+        case let .ok(okresponse):
+            return try okresponse.body.json
+                .compactMap { OpenHABUIPage($0, rootUrl: rootUrl) }
+                .sorted { $0.order < $1.order }
+        case .undocumented(statusCode: 401, _):
+            throw OpenAPIServiceError.unAuthorized
+        case let .undocumented(statusCode, undocumentedPayload):
+            throw OpenAPIServiceError.undocumented(statusCode: statusCode, undocumentedPayload: undocumentedPayload)
         }
-        // urlSession is optional since the develop merge (retained for deinit teardown); a configured
-        // service always has one — guard rather than fall back to .shared so we don't leak a session.
-        guard let urlSession else { throw URLError(.badURL) }
-        let (data, _) = try await urlSession.data(for: request)
-
-        struct UIPageDTO: Decodable {
-            struct Config: Decodable {
-                var label: String?
-                var icon: String?
-                var order: String?
-                var sidebar: Bool?
-                var visibleTo: [String]?
-            }
-
-            var uid: String?
-            var config: Config?
-        }
-
-        return try JSONDecoder()
-            .decode([UIPageDTO].self, from: data)
-            .compactMap { dto -> OpenHABUIPage? in
-                guard let uid = dto.uid, !uid.isEmpty,
-                      dto.config?.sidebar == true
-                else { return nil }
-                let label = dto.config?.label ?? uid
-                let icon = dto.config?.icon ?? ""
-                let order = dto.config?.order.flatMap(Int.init) ?? OpenHABUIPage.defaultOrder
-                // The Main UI SPA uses Framework7 history mode (pushState).
-                // browser-history-root is set to the server origin, so routes resolve
-                // as {rootUrl}/page/{uid} — no /ui/ prefix, no hash fragment.
-                let url = "\(rootUrl.removeTrailingSlashes())/page/\(uid)"
-                return OpenHABUIPage(uid: uid, label: label, icon: icon, order: order, url: url, visibleTo: dto.config?.visibleTo ?? [])
-            }
-            .sorted { $0.order < $1.order }
     }
 }
 

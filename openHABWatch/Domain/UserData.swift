@@ -364,19 +364,17 @@ final class UserData {
                     serviceConfiguration: .longTerm
                 )
 
-                if SitemapUpdatePolicy.usesEvents(serverVersion: connectionInfo.version) {
-                    let page = try await service.pollDataForPage(sitemapname: sitemapName, pageId: pageId, longPolling: false)
-                    try Task.checkCancellation()
-                    isLoadingSitemap = false
-                    if let page {
-                        show(page)
-                    }
-                    let eventPageId = [page?.pageId, pageId].compactMap(\.self).first { !$0.isEmpty } ?? sitemapName
-                    guard await !followEvents(sitemapName: sitemapName, pageId: eventPageId, connectionInfo: connectionInfo) else {
-                        return
-                    }
-                    Logger.userData.info("Sitemap events unavailable for \(sitemapName), falling back to long polling")
+                let page = try await service.pollDataForPage(sitemapname: sitemapName, pageId: pageId, longPolling: false)
+                try Task.checkCancellation()
+                isLoadingSitemap = false
+                if let page {
+                    show(page)
                 }
+                let eventPageId = [page?.pageId, pageId].compactMap(\.self).first { !$0.isEmpty } ?? sitemapName
+                guard await !followEvents(sitemapName: sitemapName, pageId: eventPageId, connectionInfo: connectionInfo) else {
+                    return
+                }
+                Logger.userData.info("Sitemap events unavailable for \(sitemapName), falling back to long polling")
 
                 Logger.userData.debug("Starting long polling for sitemap: \(sitemapName)")
                 for try await event in SitemapPageLoader.stream(

@@ -14,15 +14,10 @@ import Foundation
 /// How a sitemap page keeps up with the server. Shared by the iPhone and watch apps, so both
 /// decide the same way.
 ///
-/// From openHAB 3 the server pushes each widget change as a sitemap event (`SitemapEventStream`).
-/// Older servers, and a stream that never connects, fall back to long polling
-/// (`SitemapPageLoader`), which can miss a change that lands between two requests.
+/// The server pushes each widget change as a sitemap event (`SitemapEventStream`). A stream that
+/// never connects falls back to long polling (`SitemapPageLoader`), which can miss a change that
+/// lands between two requests.
 public enum SitemapUpdatePolicy {
-    /// Whether to follow a page through sitemap events, for the server's major version.
-    public static func usesEvents(serverVersion: Int?) -> Bool {
-        (serverVersion ?? 0) >= 3
-    }
-
     /// Whether to give up on events after the stream dropped: the server can't send them, or the
     /// stream never connected. A stream that was connected reconnects by itself.
     public static func shouldFallBackToLongPolling(after error: (any Error)?, hasConnected: Bool) -> Bool {

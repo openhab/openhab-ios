@@ -18,7 +18,8 @@ import SFSafeSymbols
 
 /// What the server told us about itself in `GET /rest/`.
 struct MainUIServer: Equatable, Sendable {
-    let majorVersion: Int?
+    /// The version of openHAB.
+    let version: OpenHABVersion?
     /// The endpoints it offers, e.g. "items", "rules", "auth".
     let endpoints: Set<String>
 
@@ -27,18 +28,19 @@ struct MainUIServer: Equatable, Sendable {
         endpoints.contains("auth")
     }
 
-    /// Chat came with openHAB 5.
+    /// The chat page the menu opens came with openHAB 5.2.
     var hasChat: Bool {
-        (majorVersion ?? 0) >= 5
+        guard let version else { return false }
+        return version >= OpenHABVersion(major: 5, minor: 2)
     }
 
-    init(majorVersion: Int?, endpoints: Set<String>) {
-        self.majorVersion = majorVersion
+    init(version: OpenHABVersion?, endpoints: Set<String>) {
+        self.version = version
         self.endpoints = endpoints
     }
 
     init(_ properties: OpenHABServerProperties) {
-        self.init(majorVersion: properties.majorVersion, endpoints: properties.linkTypes)
+        self.init(version: properties.openHABVersion, endpoints: properties.linkTypes)
     }
 }
 

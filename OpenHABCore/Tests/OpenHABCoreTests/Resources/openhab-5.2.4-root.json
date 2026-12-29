@@ -1,0 +1,132 @@
+{
+  "version": "8",
+  "locale": "de_DE",
+  "measurementSystem": "SI",
+  "timezone": "Europe/Berlin",
+  "runtimeInfo": {
+    "version": "5.2.4",
+    "buildString": "Release Build"
+  },
+  "links": [
+    {
+      "type": "actions",
+      "url": "http://localhost:18080/rest/actions"
+    },
+    {
+      "type": "tags",
+      "url": "http://localhost:18080/rest/tags"
+    },
+    {
+      "type": "logging",
+      "url": "http://localhost:18080/rest/logging"
+    },
+    {
+      "type": "sitemaps",
+      "url": "http://localhost:18080/rest/sitemaps"
+    },
+    {
+      "type": "module-types",
+      "url": "http://localhost:18080/rest/module-types"
+    },
+    {
+      "type": "inbox",
+      "url": "http://localhost:18080/rest/inbox"
+    },
+    {
+      "type": "channel-types",
+      "url": "http://localhost:18080/rest/channel-types"
+    },
+    {
+      "type": "things",
+      "url": "http://localhost:18080/rest/things"
+    },
+    {
+      "type": "config-descriptions",
+      "url": "http://localhost:18080/rest/config-descriptions"
+    },
+    {
+      "type": "audio",
+      "url": "http://localhost:18080/rest/audio"
+    },
+    {
+      "type": "ui",
+      "url": "http://localhost:18080/rest/ui"
+    },
+    {
+      "type": "persistence",
+      "url": "http://localhost:18080/rest/persistence"
+    },
+    {
+      "type": "services",
+      "url": "http://localhost:18080/rest/services"
+    },
+    {
+      "type": "items",
+      "url": "http://localhost:18080/rest/items"
+    },
+    {
+      "type": "rules",
+      "url": "http://localhost:18080/rest/rules"
+    },
+    {
+      "type": "auth",
+      "url": "http://localhost:18080/rest/auth"
+    },
+    {
+      "type": "templates",
+      "url": "http://localhost:18080/rest/templates"
+    },
+    {
+      "type": "transformations",
+      "url": "http://localhost:18080/rest/transformations"
+    },
+    {
+      "type": "spec",
+      "url": "http://localhost:18080/rest/spec"
+    },
+    {
+      "type": "iconsets",
+      "url": "http://localhost:18080/rest/iconsets"
+    },
+    {
+      "type": "events",
+      "url": "http://localhost:18080/rest/events"
+    },
+    {
+      "type": "profile-types",
+      "url": "http://localhost:18080/rest/profile-types"
+    },
+    {
+      "type": "voice",
+      "url": "http://localhost:18080/rest/voice"
+    },
+    {
+      "type": "addons",
+      "url": "http://localhost:18080/rest/addons"
+    },
+    {
+      "type": "systeminfo",
+      "url": "http://localhost:18080/rest/systeminfo"
+    },
+    {
+      "type": "thing-types",
+      "url": "http://localhost:18080/rest/thing-types"
+    },
+    {
+      "type": "file-format",
+      "url": "http://localhost:18080/rest/file-format"
+    },
+    {
+      "type": "links",
+      "url": "http://localhost:18080/rest/links"
+    },
+    {
+      "type": "discovery",
+      "url": "http://localhost:18080/rest/discovery"
+    },
+    {
+      "type": "uuid",
+      "url": "http://localhost:18080/rest/uuid"
+    }
+  ]
+}

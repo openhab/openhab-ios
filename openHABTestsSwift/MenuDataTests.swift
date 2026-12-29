@@ -9,6 +9,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import Foundation
 @testable import openHAB
 import OpenHABCore
 import Testing
@@ -254,6 +255,57 @@ struct MenuDataTests {
         #expect(service.sitemaps.isEmpty)
         #expect(service.uiTiles.isEmpty)
         #expect(service.uiPages.isEmpty)
+    }
+
+    // MARK: - Refused sign-in
+
+    /// Pages, sitemaps and tiles alike: the server no longer shows them to this user, e.g. after
+    /// the credentials were removed.
+    @Test("a refused sign-in empties the part and says so, until it arrives again", arguments: [MenuDataService.Part.pages, .sitemaps, .tiles])
+    func refusedSignInEmptiesPart(part: MenuDataService.Part) {
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        service.uiPages = [makeUIPage()]
+        service.sitemaps = [makeSitemap(name: "a", label: "A")]
+        service.uiTiles = [makeUITile()]
+        #expect(!service.isSignInRefused(for: part))
+
+        service.failed(part, with: OpenAPIServiceError.unAuthorized)
+        #expect(service.isSignInRefused(for: part))
+        #expect(service.signInRefusedParts == [part], "The other parts are not refused")
+        #expect(service.uiPages.isEmpty == (part == .pages))
+        #expect(service.sitemaps.isEmpty == (part == .sitemaps))
+        #expect(service.uiTiles.isEmpty == (part == .tiles))
+
+        service.loaded(part)
+        #expect(!service.isSignInRefused(for: part))
+    }
+
+    @Test("another failure keeps the part and is no refused sign-in, and neither is a new home")
+    func otherFailureIsNoRefusedSignIn() {
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        service.uiPages = [makeUIPage()]
+
+        service.failed(.pages, with: URLError(.timedOut))
+        #expect(service.uiPages.count == 1)
+        #expect(!service.isSignInRefused(for: .pages))
+
+        service.failed(.pages, with: OpenAPIServiceError.unAuthorized)
+        service.failed(.pages, with: URLError(.timedOut))
+        #expect(!service.isSignInRefused(for: .pages))
+
+        service.failed(.sitemaps, with: OpenAPIServiceError.unAuthorized)
+        service.clearForHomeSwitch()
+        #expect(service.signInRefusedParts.isEmpty)
+    }
+
+    @Test("a refused sign-in keeps what is known of the server")
+    func refusedSignInKeepsServer() {
+        let service = MenuDataService(networkTracker: NetworkTracker())
+        let server = MainUIServer(version: OpenHABVersion(major: 5, minor: 2), endpoints: ["items"])
+        service.server = server
+
+        service.failed(.server, with: OpenAPIServiceError.unAuthorized)
+        #expect(service.server == server)
     }
 
     // MARK: - Helpers

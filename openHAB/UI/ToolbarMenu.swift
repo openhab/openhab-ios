@@ -10,7 +10,6 @@
 // SPDX-License-Identifier: EPL-2.0
 
 import CommonUI
-import Kingfisher
 import OpenHABCore
 import os.log
 import SFSafeSymbols
@@ -131,6 +130,55 @@ struct SectionToggleHeader: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(accessibilityId ?? title)
+    }
+}
+
+/// Takes the place of the entries of a part of the menu when the server refused the sign-in for
+/// them. A row like the others, which says in a popup what it means when tapped.
+private struct SignInRefusedRow: View {
+    /// The part it stands for, which names it for UI tests: `PagesSignInRefused`.
+    let part: MenuDataService.Part
+    let iconWidth: CGFloat
+    @State private var showsExplanation = false
+
+    private let explanation: LocalizedStringKey =
+        "The server refused the sign-in, so these entries cannot be shown. Check the credentials in the connection settings."
+
+    private var identifier: String {
+        "\(part.rawValue.capitalized)SignInRefused"
+    }
+
+    var body: some View {
+        Button {
+            showsExplanation = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemSymbol: .lockTrianglebadgeExclamationmark)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: iconWidth, height: iconWidth)
+                    .foregroundStyle(.orange)
+                Text("Access problem", comment: "A row of the menu, in place of the entries of a section, when the server answers 401. Tapping it explains more.")
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text(explanation))
+        .accessibilityIdentifier(identifier)
+        // Below the row, so that the popup does not cover what it explains.
+        .popover(isPresented: $showsExplanation, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+            Text(explanation)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(idealWidth: 260)
+                .padding()
+                .accessibilityIdentifier("\(identifier)Explanation")
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }
 
@@ -355,6 +403,16 @@ extension ToolbarMenu {
 
     // MARK: - Menu content
 
+    /// The entries of `part`, or a row that says so when the server refused the sign-in for them.
+    @ViewBuilder
+    private func unlessSignInRefused(for part: MenuDataService.Part, @ViewBuilder entries: () -> some View) -> some View {
+        if menuData.isSignInRefused(for: part) {
+            SignInRefusedRow(part: part, iconWidth: iconWidth)
+        } else {
+            entries()
+        }
+    }
+
     private func tilesMenu() -> some View {
         ForEach(menuData.uiTiles, id: \.url) { tile in
             menuRow(
@@ -421,26 +479,29 @@ extension ToolbarMenu {
     @ViewBuilder
     private func mainUIMenu() -> some View {
         let homeRoute = Self.mainUIHomeRoute
-        menuRow(
-            icon: AnyView(Image("openHABIcon").resizable()),
-            label: String(localized: "Home"),
-            accessibilityId: "Home"
-        ) {
-            select(.webview)
-        }
-        .background(currentRowBackground(currentMainUIRoute == homeRoute))
-        if menuData.isLoading, menuData.uiPages.isEmpty {
-            loadingRow(label: String(localized: "Pages"))
-        } else {
-            ForEach(MainUIMenu.pinnedPages(menuData.uiPages, access: access), id: \.uid) { page in
-                let route = "/page/\(page.uid)"
-                menuRow(
-                    icon: AnyView(pageIcon(for: page)),
-                    label: page.label
-                ) {
-                    select(.mainUIPage(route))
+        // Home goes with the pages: the server that refuses them asks for a sign-in there too.
+        unlessSignInRefused(for: .pages) {
+            menuRow(
+                icon: AnyView(Image("openHABIcon").resizable()),
+                label: String(localized: "Home"),
+                accessibilityId: "Home"
+            ) {
+                select(.webview)
+            }
+            .background(currentRowBackground(currentMainUIRoute == homeRoute))
+            if menuData.isLoading, menuData.uiPages.isEmpty {
+                loadingRow(label: String(localized: "Pages"))
+            } else {
+                ForEach(MainUIMenu.pinnedPages(menuData.uiPages, access: access), id: \.uid) { page in
+                    let route = "/page/\(page.uid)"
+                    menuRow(
+                        icon: AnyView(pageIcon(for: page)),
+                        label: page.label
+                    ) {
+                        select(.mainUIPage(route))
+                    }
+                    .background(currentRowBackground(currentMainUIRoute == route))
                 }
-                .background(currentRowBackground(currentMainUIRoute == route))
             }
         }
         if let chat = MainUIMenu.chatEntry(server: menuData.server) {
@@ -534,20 +595,20 @@ extension ToolbarMenu {
                 title: "Sitemaps",
                 isExpanded: expansionBinding($isSitemapsExpanded) { prefs, v in prefs.setSection(.sitemaps, expanded: v) },
                 isLoading: menuData.isLoading,
-                isEmpty: menuData.sitemaps.isEmpty,
+                isEmpty: menuData.sitemaps.isEmpty && !menuData.isSignInRefused(for: .sitemaps),
                 showDivider: !isLast
             ) {
-                sitemapsMenu()
+                unlessSignInRefused(for: .sitemaps) { sitemapsMenu() }
             }
         case .tiles:
             collapsibleSection(
                 title: "Tiles",
                 isExpanded: expansionBinding($isTilesExpanded) { prefs, v in prefs.setSection(.tiles, expanded: v) },
                 isLoading: menuData.isLoading,
-                isEmpty: menuData.uiTiles.isEmpty,
+                isEmpty: menuData.uiTiles.isEmpty && !menuData.isSignInRefused(for: .tiles),
                 showDivider: !isLast
             ) {
-                tilesMenu()
+                unlessSignInRefused(for: .tiles) { tilesMenu() }
             }
         case .system:
             collapsibleSection(
@@ -891,38 +952,16 @@ extension ToolbarMenu {
         )
     }
 
+    /// Hidden from accessibility: the row's label says it all, and an `f7:` icon is text that would
+    /// be read out.
     private func pageIcon(for page: OpenHABUIPage) -> some View {
-        Group {
-            if page.icon.isEmpty || page.icon.isNoneIcon {
-                Image(systemSymbol: .squareGrid2x2).resizable().scaledToFit()
-            } else {
-                let url = Endpoint.iconForDrawer(
-                    rootUrl: MainActorNetworkTracker.shared.activeConnection?.configuration.url ?? "",
-                    icon: page.icon
-                ).url
-                KFImage(url)
-                    .placeholder { Image(systemSymbol: .squareGrid2x2).resizable().scaledToFit() }
-                    .resizable()
-                    .scaledToFit()
-            }
-        }
+        OHBridgeIconView(name: page.icon, size: iconWidth)
+            .accessibilityHidden(true)
     }
 
     private func sitemapIcon(for sitemap: OpenHABSitemap) -> some View {
-        Group {
-            if sitemap.icon.isEmpty {
-                Image("openHABIcon").resizable()
-            } else {
-                let url = Endpoint.iconForDrawer(
-                    rootUrl: MainActorNetworkTracker.shared.activeConnection?.configuration.url ?? "",
-                    icon: sitemap.icon
-                ).url
-                KFImage(url)
-                    .placeholder { Image("openHABIcon").resizable() }
-                    .resizable()
-            }
-        }
-        .scaledToFit()
+        OHBridgeIconView(name: sitemap.icon, size: iconWidth, fallback: Image("openHABIcon"))
+            .accessibilityHidden(true)
     }
 
     // MARK: - Helpers

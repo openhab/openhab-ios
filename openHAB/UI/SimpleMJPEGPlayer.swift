@@ -23,6 +23,17 @@ final class SimpleMJPEGPlayer {
     var onFrame: (@MainActor (UIImage) -> Void)?
     var onError: ((any Error) -> Void)?
 
+    /// The request for the stream at `url`, with the credentials of the connection if they go
+    /// there without being asked.
+    static func request(for url: URL, configuration: ConnectionConfiguration) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue("multipart/x-mixed-replace", forHTTPHeaderField: "Accept")
+        if let authorization = configuration.preemptiveAuthorizationHeader(for: url) {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
     func play(url: URL) {
         stop()
 
@@ -45,10 +56,7 @@ final class SimpleMJPEGPlayer {
 
         httpClient = HTTPClient(streamingWith: .ephemeral, connectionConfiguration: config, delegate: delegate)
 
-        var request = URLRequest(url: url)
-        request.setValue("multipart/x-mixed-replace", forHTTPHeaderField: "Accept")
-
-        streamTask = httpClient?.session.dataTask(with: request)
+        streamTask = httpClient?.session.dataTask(with: Self.request(for: url, configuration: config))
         streamTask?.resume()
     }
 

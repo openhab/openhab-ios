@@ -139,10 +139,55 @@ public extension ConnectionConfiguration {
         !username.isEmpty && !password.isEmpty
     }
 
+    /// Whether the username holds an openHAB API token. openHAB takes one as the username of
+    /// Basic authentication, with an empty password, also when it does not allow Basic
+    /// authentication with a username and password. A cloud knows nothing of these tokens.
+    var hasAPIToken: Bool {
+        password.isEmpty && username.hasPrefix("oh.") && !isCloudConnection
+    }
+
+    /// The `Authorization` header to send to the REST API of this connection's server without
+    /// being asked, nil to send none. For images and videos see
+    /// `preemptiveAuthorizationHeader(for:)`.
+    ///
+    /// Username and password only go out unasked to a cloud connection or if the user chose so:
+    /// openHAB answers 401 to a username and password it does not accept, also where it would have
+    /// let the request in without them. An API token always goes out.
+    var preemptiveAuthorizationHeader: String? {
+        hasAPIToken ? basicAuthHeader(username: username, password: password) : preemptiveCredentialsHeader
+    }
+
+    /// Username and password as an `Authorization` header, if they go out without being asked:
+    /// to a cloud connection, or if the user chose so.
+    private var preemptiveCredentialsHeader: String? {
+        guard hasCredentials, isCloudConnection || alwaysSendBasicAuth else { return nil }
+        return basicAuthHeader(username: username, password: password)
+    }
+
     /// Whether this connection is to an openHAB Cloud instance.
     /// Currently determined by the "openHAB Cloud Service" user preference (`supportsNotifications`).
     var isCloudConnection: Bool {
         supportsNotifications
+    }
+
+    /// The `Authorization` header to send without being asked with a request that is not to the
+    /// REST API and may go to another server, such as an image or a video: nil unless
+    /// `requestURL` is on this connection's host. A cloud also serves the user's openHAB from
+    /// hosts below its own, e.g. home.myopenhab.org.
+    ///
+    /// An API token never goes with these: the image proxy of openHAB hands the header on to the
+    /// camera, in place of the camera's own credentials, so the image fails and the token ends up
+    /// at the camera.
+    ///
+    /// A server elsewhere that asks for credentials gets them for a video
+    /// (`HTTPClientDelegate.handleBasicAuth`), but not for an image, where the challenge is only
+    /// answered on the connection's host (`credentialForMatchedHost`).
+    func preemptiveAuthorizationHeader(for requestURL: URL?) -> String? {
+        guard let host = URL(string: url)?.host()?.lowercased(),
+              let requestHost = requestURL?.host()?.lowercased(),
+              requestHost == host || (isCloudConnection && requestHost.hasSuffix(".\(host)"))
+        else { return nil }
+        return preemptiveCredentialsHeader
     }
 }
 
