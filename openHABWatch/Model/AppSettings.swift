@@ -125,6 +125,23 @@ final class AppSettings {
         }
     }
 
+    /// The active home the iPhone has sent, with its credentials injected from the Watch Keychain.
+    /// `nil` until the iPhone has sent its homes.
+    var activeHome: HomePreferences? {
+        // The key and the id of a stored home can differ after certain migrations
+        guard let activeHomeId,
+              var home = storedHomes[activeHomeId] ?? storedHomes.values.first(where: { $0.id == activeHomeId }) else { return nil }
+        if let creds = CredentialsStore.retrieve(homeId: activeHomeId, type: .local) {
+            home.localConnectionConfig.username = creds.username
+            home.localConnectionConfig.password = creds.password
+        }
+        if let creds = CredentialsStore.retrieve(homeId: activeHomeId, type: .remote) {
+            home.remoteConnectionConfig.username = creds.username
+            home.remoteConnectionConfig.password = creds.password
+        }
+        return home
+    }
+
     init() {
         let store = UserDefaults(suiteName: "group.openhab.shared") ?? UserDefaults.standard
         self.store = store
@@ -178,6 +195,23 @@ final class AppSettings {
         } else {
             activeHomeId = nil
         }
+
+        #if DEBUG
+        // The screenshot UI test has no iPhone that sends the settings, so it asks for the demo server.
+        // The properties are set in the initializer, so they are not stored.
+        if ProcessInfo.processInfo.environment["UITestWatchDemo"] != nil {
+            // A decoded home is in demo mode by default, so the tracker uses the demo server
+            let homeId = UUID()
+            if let home = try? JSONDecoder().decode(HomePreferences.self, from: Data(#"{"id":"\#(homeId.uuidString)"}"#.utf8)) {
+                storedHomes = [homeId: home]
+                activeHomeId = homeId
+            }
+            sitemapName = "watch"
+            sitemapForWatch = "watch"
+            sitemapForWatchLabel = "Watch"
+            haveReceivedAppContext = true
+        }
+        #endif
     }
 
     convenience init(debug: Bool = false, openHABRootUrl: String = "") {

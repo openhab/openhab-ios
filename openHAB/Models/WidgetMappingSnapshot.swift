@@ -296,7 +296,8 @@ extension WidgetMappingSnapshot {
         case .image, .chart, .video:
             nil
         case .webview, .mapview:
-            44.0 * (height ?? 8)
+            // The server reports `height: 0` when the sitemap sets no height.
+            44.0 * (height.flatMap { $0 > 0 ? $0 : nil } ?? 8)
         default:
             44.0
         }
@@ -678,6 +679,7 @@ extension SitemapRowInputMapper {
             labelColor: snapshot.labelColor,
             valueColor: snapshot.valueColor,
             shouldSendUpdatesDuringMove: snapshot.shouldUseSliderUpdatesDuringMove(),
+            liveUpdatesFollowPreference: snapshot.releaseOnly == nil,
             serverValue: adjustedToStep(serverValue, displayState: displayState),
             icon: rowIconInput(from: snapshot),
             itemName: snapshot.item?.name

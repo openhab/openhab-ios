@@ -149,9 +149,7 @@ final class NotificationActionService {
                 await Preferences.shared.switchActiveHome(to: targetHome.id)
             }
             let homePrefs = await Preferences.shared.currentHomePreferences
-            await NetworkTracker.shared.startTracking(
-                connectionConfigurations: homePrefs.trackedConnections
-            )
+            await NetworkTracker.shared.startTracking(for: homePrefs)
             let waitStart = Date()
             let connection = await NetworkTracker.shared.waitForActiveConnection()
             Logger.notificationNavigation.info(
@@ -278,7 +276,7 @@ final class NotificationActionService {
             case .wake: NotificationCenter.default.post(name: .wakeScreenSaver, object: nil)
             }
         case let .idleTimer(enabled):
-            IdleTimerService.shared.isDisabled = !enabled
+            IdleTimerService.shared.applyCommand(isDisabled: !enabled)
         case let .brightness(value):
             UIApplication.shared.firstKeyWindow?.windowScene?.screen.brightness = value
         case let .tts(text, language, voiceName):

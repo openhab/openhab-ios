@@ -28,7 +28,11 @@ struct ScreenSaverView: View {
             ZStack {
                 Color.black
                     .ignoresSafeArea()
-                    .onTapGesture {
+                    // VoiceOver and Switch Control can wake the saver even with the time and date hidden.
+                    .accessibilityElement()
+                    .accessibilityLabel("Dismiss Screen Saver")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction {
                         NotificationCenter.default.post(name: .wakeScreenSaver, object: nil)
                     }
 
@@ -51,6 +55,7 @@ struct ScreenSaverView: View {
                                 .foregroundStyle(.white.opacity(alphaFactor))
                         }
                     }
+                    .accessibilityIdentifier("ScreenSaverClock")
                     .opacity(fadeOpacity)
                     .position(layout.position(
                         in: geometry.size,

@@ -15,17 +15,26 @@ import os.log
 @MainActor
 public final class WidgetCommandDispatcher {
     private var pendingTasks: [String: Task<Void, Never>] = [:]
+    private var throttledCommands: [String: String] = [:]
+    private var throttledSentCommands: [String: String] = [:]
+    private var throttledExecutors: [String: @MainActor (String) -> Void] = [:]
+    private let sleep: @MainActor (Duration) async -> Void
 
     /// When set, an `.immediate`-policy widget dispatch whose widget has a non-empty
     /// commandConfirmMessage is routed through this instead of sending directly -- it's expected
     /// to present a confirmation UI and call `proceed()` if the user confirms. Only `.immediate`
-    /// is gated: `.debounce`/`.finalOnly`/`.pressRelease` back continuous-drag interactions
-    /// (Slider, Setpoint, ColorPicker dragging), which can reach dispatch repeatedly during a
-    /// single gesture -- confirming each one would prompt mid-drag. Confirming a continuous
+    /// is gated: `.debounce`/`.throttle`/`.finalOnly`/`.pressRelease` back continuous-drag
+    /// interactions (Slider, Setpoint, ColorPicker dragging), which can reach dispatch repeatedly
+    /// during a single gesture -- confirming each one would prompt mid-drag. Confirming a continuous
     /// gesture once, up front, is a different UX pattern that isn't implemented here.
     public var confirmationHandler: ((_ message: String, _ proceed: @escaping () -> Void) -> Void)?
 
-    public init() {}
+    /// `sleep` defaults to `Task.sleep`. A test can pass its own sleep and end the interval itself.
+    public init(sleep: @escaping @MainActor (Duration) async -> Void = { duration in
+        try? await Task.sleep(for: duration)
+    }) {
+        self.sleep = sleep
+    }
 
     @MainActor
     public func send(_ command: String?,
@@ -51,6 +60,16 @@ public final class WidgetCommandDispatcher {
                 key: key,
                 fallbackItem: fallbackItem
             )
+        case let .throttle(duration):
+            let taskKey = commandKey(for: widget, key: key)
+            guard phase != .release else {
+                cancelPendingTask(for: taskKey)
+                dispatch(command: command, for: widget, fallbackItem: fallbackItem)
+                return
+            }
+            sendThrottled(command, taskKey: taskKey, duration: duration) { [weak self] latest in
+                self?.dispatch(command: latest, for: widget, fallbackItem: fallbackItem)
+            }
         case .finalOnly:
             guard phase == .release else { return }
             dispatch(command: command, for: widget, fallbackItem: fallbackItem)
@@ -84,6 +103,16 @@ public final class WidgetCommandDispatcher {
                 key: key,
                 execute: execute
             )
+        case let .throttle(duration):
+            let taskKey = commandKey(for: itemname, key: key)
+            guard phase != .release else {
+                cancelPendingTask(for: taskKey)
+                execute(itemname, command)
+                return
+            }
+            sendThrottled(command, taskKey: taskKey, duration: duration) { latest in
+                execute(itemname, latest)
+            }
         case .finalOnly:
             guard phase == .release else { return }
             execute(itemname, command)
@@ -117,6 +146,17 @@ public final class WidgetCommandDispatcher {
                 key: key,
                 execute: execute
             )
+        case let .throttle(duration):
+            let taskKey = commandKey(for: item, key: key)
+            guard phase != .release else {
+                cancelPendingTask(for: taskKey)
+                execute(item.name, command)
+                return
+            }
+            let itemName = item.name
+            sendThrottled(command, taskKey: taskKey, duration: duration) { latest in
+                execute(itemName, latest)
+            }
         case .finalOnly:
             guard phase == .release else { return }
             execute(item.name, command)
@@ -152,23 +192,17 @@ public final class WidgetCommandDispatcher {
 
     @MainActor
     public func cancelPending(for widget: OpenHABWidget, key: String? = nil) {
-        let taskKey = commandKey(for: widget, key: key)
-        pendingTasks[taskKey]?.cancel()
-        pendingTasks.removeValue(forKey: taskKey)
+        cancelPendingTask(for: commandKey(for: widget, key: key))
     }
 
     @MainActor
     public func cancelPending(for item: OpenHABItem, key: String? = nil) {
-        let taskKey = commandKey(for: item, key: key)
-        pendingTasks[taskKey]?.cancel()
-        pendingTasks.removeValue(forKey: taskKey)
+        cancelPendingTask(for: commandKey(for: item, key: key))
     }
 
     @MainActor
     public func cancelPending(for itemname: String, key: String? = nil) {
-        let taskKey = commandKey(for: itemname, key: key)
-        pendingTasks[taskKey]?.cancel()
-        pendingTasks.removeValue(forKey: taskKey)
+        cancelPendingTask(for: commandKey(for: itemname, key: key))
     }
 
     @MainActor
@@ -178,9 +212,10 @@ public final class WidgetCommandDispatcher {
                                key: String?,
                                fallbackItem: OpenHABItem?) {
         let taskKey = commandKey(for: widget, key: key)
+        let wait = sleep
         pendingTasks[taskKey]?.cancel()
         pendingTasks[taskKey] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: duration)
+            await wait(duration)
             guard !Task.isCancelled else { return }
             self?.dispatch(command: command, for: widget, fallbackItem: fallbackItem)
             self?.pendingTasks.removeValue(forKey: taskKey)
@@ -194,9 +229,10 @@ public final class WidgetCommandDispatcher {
                                key: String?,
                                execute: @escaping @MainActor (_ itemname: String, _ command: String) -> Void) {
         let taskKey = commandKey(for: item, key: key)
+        let wait = sleep
         pendingTasks[taskKey]?.cancel()
         pendingTasks[taskKey] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: duration)
+            await wait(duration)
             guard !Task.isCancelled else { return }
             execute(item.name, command)
             self?.pendingTasks.removeValue(forKey: taskKey)
@@ -210,9 +246,10 @@ public final class WidgetCommandDispatcher {
                                key: String?,
                                execute: @escaping @MainActor (_ itemname: String, _ command: String) -> Void) {
         let taskKey = commandKey(for: itemname, key: key)
+        let wait = sleep
         pendingTasks[taskKey]?.cancel()
         pendingTasks[taskKey] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: duration)
+            await wait(duration)
             guard !Task.isCancelled else { return }
             execute(itemname, command)
             self?.pendingTasks.removeValue(forKey: taskKey)
@@ -262,6 +299,43 @@ public final class WidgetCommandDispatcher {
             return "\(itemname)-\(key)"
         }
         return itemname
+    }
+
+    private func sendThrottled(_ command: String,
+                               taskKey: String,
+                               duration: Duration,
+                               execute: @escaping @MainActor (String) -> Void) {
+        throttledCommands[taskKey] = command
+        throttledExecutors[taskKey] = execute
+        guard pendingTasks[taskKey] == nil else { return }
+        flushThrottled(taskKey: taskKey, duration: duration)
+    }
+
+    /// Sends the newest command, then waits. On wake, sends again if a newer value arrived.
+    private func flushThrottled(taskKey: String, duration: Duration) {
+        guard let latest = throttledCommands[taskKey],
+              let execute = throttledExecutors[taskKey] else { return }
+        if latest == throttledSentCommands[taskKey] {
+            cancelPendingTask(for: taskKey)
+            return
+        }
+        throttledSentCommands[taskKey] = latest
+        let wait = sleep
+        pendingTasks[taskKey]?.cancel()
+        pendingTasks[taskKey] = Task { @MainActor [weak self] in
+            await wait(duration)
+            guard !Task.isCancelled else { return }
+            self?.flushThrottled(taskKey: taskKey, duration: duration)
+        }
+        execute(latest)
+    }
+
+    private func cancelPendingTask(for taskKey: String) {
+        pendingTasks[taskKey]?.cancel()
+        pendingTasks.removeValue(forKey: taskKey)
+        throttledCommands.removeValue(forKey: taskKey)
+        throttledSentCommands.removeValue(forKey: taskKey)
+        throttledExecutors.removeValue(forKey: taskKey)
     }
 
     deinit {

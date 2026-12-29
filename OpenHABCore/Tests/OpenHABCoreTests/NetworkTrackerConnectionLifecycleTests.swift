@@ -204,12 +204,16 @@ private func makeTracker(service: MockOpenAPIService) -> NetworkTracker {
     )
 }
 
-/// Waits for the first state in `stream` satisfying `predicate`, or returns nil after `timeoutSeconds`.
+/// Waits for the first state in `stream` satisfying `predicate`, or returns nil after `timeout`.
 /// Used across NetworkTracker's Swift Testing suites in place of the XCTestExpectation/
 /// fulfillment(of:timeout:) pattern, which is an XCTestCase instance method and unavailable
 /// from a plain Swift Testing struct.
+///
+/// Every wait is for a state that comes, so the limit only matters when it doesn't. It is long
+/// because a CI runner can stall the test process: a few seconds ran out there (167 s for one
+/// test) while the state was still on its way, and the timer only has to wake once.
 private func firstState(in stream: AsyncStream<NetworkState>,
-                        timeoutSeconds: Double,
+                        timeout: Duration = .seconds(30),
                         where predicate: @escaping @Sendable (NetworkState) -> Bool) async -> NetworkState? {
     await withTaskGroup(of: NetworkState?.self) { group in
         group.addTask {
@@ -219,7 +223,7 @@ private func firstState(in stream: AsyncStream<NetworkState>,
             return nil
         }
         group.addTask {
-            try? await Task.sleep(for: .seconds(timeoutSeconds))
+            try? await Task.sleep(for: timeout)
             return nil
         }
         guard let firstCompleted = await group.next() else {
@@ -376,18 +380,132 @@ struct NetworkTrackerNetworkLossTests {
 
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
         // The failing connection schedules a retry (sets nextRetryDate).
-        let retryScheduled = await firstState(in: stateStream, timeoutSeconds: 3.0) { $0.nextRetryDate != nil }
+        let retryScheduled = await firstState(in: stateStream) { $0.nextRetryDate != nil }
         #expect(retryScheduled != nil)
 
         // Once the path monitor is active, a network-down event must abandon that retry.
         await mockMonitor.waitForMonitoringToStart()
         await mockMonitor.simulateConnection(isConnected: false)
 
-        let networkUnavailable = await firstState(in: stateStream, timeoutSeconds: 3.0) {
+        let networkUnavailable = await firstState(in: stateStream) {
             !$0.isNetworkAvailable && $0.nextRetryDate == nil
         }
         #expect(networkUnavailable != nil)
 
+        await tracker.stopTracking()
+    }
+}
+
+// MARK: - Home ids
+
+@Suite("NetworkTracker home ids")
+struct NetworkTrackerHomeTests {
+    @Test("Tracking a home stamps its id on the tracker and its connection")
+    func trackingForHome() async throws {
+        let home = try JSONDecoder().decode(HomePreferences.self, from: Data(#"{"id":"\#(UUID().uuidString)"}"#.utf8))
+        let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
+
+        await tracker.startTracking(for: home)
+
+        #expect(await tracker.homeId == home.id)
+        let connection = await tracker.waitForActiveConnection(for: home.id)
+        #expect(connection?.homeId == home.id)
+        #expect(connection?.isFor(home: home.id) == true)
+        await tracker.stopTracking()
+    }
+
+    @Test("Another home, even with the same connections, is published with no connection first")
+    func switchPublishesHomeWithoutConnection() async {
+        let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
+        let previousHome = UUID()
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: previousHome)
+        #expect(await tracker.waitForActiveConnection(for: previousHome) != nil)
+        let states = await tracker.stateStream()
+
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+
+        let first = await firstState(in: states) { $0.homeId == home }
+        #expect(first != nil)
+        #expect(first?.activeConnection == nil)
+        #expect(await tracker.waitForActiveConnection(for: home)?.homeId == home)
+        await tracker.stopTracking()
+    }
+
+    @Test("Doesn't return another home's connection")
+    func waitSkipsOtherHome() async {
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { _ in MockOpenAPIService(returnedVersion: 8) },
+            failureTracker: ConnectionFailureTracker(),
+            timeout: 1
+        )
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home) != nil)
+
+        #expect(await tracker.waitForActiveConnection(for: UUID()) == nil)
+        await tracker.stopTracking()
+    }
+
+    @Test("A connection the previous home's probe finds after a switch is dropped")
+    func dropsPreviousHomesLateConnection() async throws {
+        let previousConfig = ConnectionConfiguration(url: "http://previous-home", username: "", password: "", priority: 0)
+        let slow = MockOpenAPIService(returnedVersion: 8, rootVersionDelay: .milliseconds(400))
+        let fast = MockOpenAPIService(returnedVersion: 8)
+        let tracker = NetworkTracker(
+            monitor: MockPathMonitor(),
+            connectionPool: ConnectionPool { $0.url == previousConfig.url ? slow : fast },
+            failureTracker: ConnectionFailureTracker()
+        )
+        let previousHome = UUID()
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [previousConfig], homeId: previousHome)
+        // The previous home's probe is now waiting for its server's answer.
+        try await Task.sleep(for: .milliseconds(100))
+
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home)?.configuration.url == defaultMockConfig.url)
+        try await Task.sleep(for: .milliseconds(600))
+
+        let active = await tracker.activeConnection
+        #expect(active?.configuration.url == defaultMockConfig.url)
+        #expect(active?.homeId == home)
+        #expect(await tracker.status == .connected)
+        await tracker.stopTracking()
+    }
+
+    @Test("A command for another home than the tracked one isn't sent")
+    func sendRefusesOtherHome() async throws {
+        let service = MockOpenAPIService(returnedVersion: 8)
+        let tracker = makeTracker(service: service)
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home) != nil)
+
+        await #expect(throws: NetworkTrackerError.otherHome) {
+            try await tracker.send(to: "Light", command: "ON", home: UUID())
+        }
+        try await tracker.send(to: "Light", command: "ON", home: home)
+
+        #expect(await service.sendCommandCallCount == 1)
+        await tracker.stopTracking()
+    }
+
+    @Test("A credential edit of the same home keeps its id")
+    func credentialEditKeepsHome() async {
+        let tracker = makeTracker(service: MockOpenAPIService(returnedVersion: 8))
+        let home = UUID()
+        await tracker.startTracking(connectionConfigurations: [defaultMockConfig], homeId: home)
+        #expect(await tracker.waitForActiveConnection(for: home) != nil)
+        var edited = defaultMockConfig
+        edited.password = "changed"
+
+        await tracker.startTracking(connectionConfigurations: [edited], homeId: home)
+
+        let connection = await tracker.waitForActiveConnection(for: home)
+        #expect(connection?.configuration.password == "changed")
+        #expect(connection?.homeId == home)
         await tracker.stopTracking()
     }
 }
@@ -414,7 +532,7 @@ struct NetworkTrackerConnectionLifecycleTests {
         await monitoringTask.value
         await mockMonitor.simulateConnection(isConnected: true)
 
-        let connected = await firstState(in: stateStream, timeoutSeconds: 2.0) { $0.status == .connected }
+        let connected = await firstState(in: stateStream) { $0.status == .connected }
         #expect(connected != nil)
         await networkTracker.stopTracking()
     }
@@ -427,11 +545,11 @@ struct NetworkTrackerConnectionLifecycleTests {
 
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
 
-        let connecting = await firstState(in: stateStream, timeoutSeconds: 2.0) { $0.status == .connecting }
+        let connecting = await firstState(in: stateStream) { $0.status == .connecting }
         #expect(connecting != nil)
 
         // Continuing on the same stream guarantees this state was observed after .connecting.
-        let connected = await firstState(in: stateStream, timeoutSeconds: 2.0) { $0.status == .connected }
+        let connected = await firstState(in: stateStream) { $0.status == .connected }
         #expect(connected != nil)
 
         await tracker.stopTracking()
@@ -445,7 +563,7 @@ struct NetworkTrackerConnectionLifecycleTests {
 
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
 
-        let retryScheduled = await firstState(in: stateStream, timeoutSeconds: 3.0) { $0.nextRetryDate != nil }
+        let retryScheduled = await firstState(in: stateStream) { $0.nextRetryDate != nil }
         #expect(retryScheduled != nil)
 
         await tracker.stopTracking()
@@ -458,7 +576,7 @@ struct NetworkTrackerConnectionLifecycleTests {
         let stateStream = await tracker.stateStream()
 
         await tracker.startTracking(connectionConfigurations: [defaultMockConfig])
-        let connected = await firstState(in: stateStream, timeoutSeconds: 2.0) { $0.status == .connected }
+        let connected = await firstState(in: stateStream) { $0.status == .connected }
         #expect(connected != nil)
 
         await tracker.stopTracking()
@@ -498,7 +616,7 @@ struct NetworkTrackerConnectionLifecycleTests {
         await mockMonitor.simulateConnection(isConnected: true)
 
         // Fallback must win within the grace window (1s) plus some headroom — well before the 5-second preferred delay.
-        let fallbackActive = await firstState(in: stateStream, timeoutSeconds: 3.0) {
+        let fallbackActive = await firstState(in: stateStream) {
             $0.activeConnection?.configuration.url == "http://fallback"
         }
         #expect(fallbackActive != nil)

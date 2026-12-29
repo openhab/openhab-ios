@@ -2,6 +2,88 @@
 
 ## [Unreleased]
 
+## [Version 3.4.47, Build 345] - 2026-12-25Z
+
+- Fix sitemap slider release command burst (#1389)
+- Expect the renamed microphone symbols in the voice icon test (#1410)
+- Use the renamed microphone symbols in the voice label (#1409)
+- Support the 5.3 Main UI voice button in the app's bar (#1403)
+- chore: build with Xcode 27.2 and update fastlane
+- chore(deps): bump addressable from 2.9.1 to 2.10.0 (#1391)
+- fix: tie every connection to the home it was made for (#1400)
+- fix: don't ask one home's server for another home's sitemap or items (#1399)
+
+- fix(sitemap): send one slider command on release (#1387)
+
+## [Version 3.4.46, Build 344] - 2026-12-06Z
+
+- feat(fastlane): create and upload the App Store screenshots (#1397)
+- fix: track the connections of a home through one function (#1396)
+
+## [Version 3.4.45, Build 343] - 2026-12-05Z
+
+- fix(intents): use the demo connection for the item cache in demo mode (#1395)
+
+## [Version 3.4.44, Build 342] - 2026-12-04Z
+
+- fix(sitemap): show Mapview and Webview when the server reports height 0 (#1394)
+
+## [Version 3.4.43, Build 341] - 2026-12-02Z
+
+- Reinstate smoother menu section collapsing (#1390)
+- chore(l10n): complete missing translations (#1378)
+- fix(video): infer aspect ratio from the stream (#1369)
+
+## [Version 3.4.42, Build 340] - 2026-11-18Z
+
+- Cleaning up CHANGELOG.md
+- refactor: use Swift optionals' built-in sugar (#1383)
+- chore(deps): bump addressable from 2.9.0 to 2.9.1 (#1384)
+- Hide status and navigation bar setting (fixes burger menu with hideNavbar) (#1379)
+- test(network): give the NetworkTracker state waits time on a busy CI runner
+- test(logging): give the load timing page test time on a busy CI runner
+- fix(logs): keep the app responsive while the Logs screen loads (#1382)
+- feat(logging): log how long Main UI takes to show item states (#1380) (#1381)
+
+- refactor(menu): remove the unused browser target
+- test(menu): choosing a menu entry shows something
+- fix(menu): open the notifications from inside the menu
+- test(webview): wait for the timing page by asking it, not the clock
+- committed version bump: 3.4.40 (338)
+- build: update Firebase to 13.1.1
+- build: update fastlane to 2.241.2
+- test(network): give the NetworkTracker state waits time on a busy CI runner
+- feat(logging): log each chunk of the item-state stream up to the first update
+- committed version bump: 3.4.39 (337)
+- test(logging): load the timing test page as HTML at the fake server
+- ci: keep the test result bundle when the unit tests fail
+- test(logging): say why the load timing page did not load
+- test(logging): give the load timing page test time on a busy CI runner
+- fix(logs): keep the app responsive while the Logs screen loads (#1382)
+- feat(logging): log the web view's navigation steps for slow Main UI starts (#1380)
+- feat(logging): log how long Main UI takes to show item states (#1380) (#1381)
+- committed version bump: 3.4.38 (336)
+- committed version bump: 3.4.36 (335)
+- docs(agents): use the Xcode MCP for everything it can do
+- fix(bars): put the finger dots below a shown status bar
+- feat(bars): hide the status bar and the navigation bar with separate settings
+- chore(bars): order the corner modifier's properties before its method
+- chore(l10n): translate the hide bars strings into the other languages
+- fix(bars): put the finger dots at the very top of the screen
+- feat(bars): show how many fingers are counted while the bars are hidden
+- fix(bars): allow more drift in the three-finger hold, fix lint warnings, port the web menu UI tests
+- fix(bars): give the hide bars setting its own section so the explanation belongs to it
+- feat(bars): never hide the bars while VoiceOver or Switch Control is on
+- feat(bars): hide the bars on a page made without a navbar and explain the way back
+- feat(bars): hide the bars under Guided Access and turn off the reveal gesture
+- feat(bars): expose the hide bars setting in the iOS Settings app
+- feat(bars): hide status and navigation bar with the app setting, show them with three fingers
+- docs(menu): list the branches and PRs that touch Combine or AsyncAlgorithms
+- test(menu): note the tests to restore and add menu smoke tests
+- fix(menu): load again only when the connection target changes
+- fix(menu): load menu data in cancellable per-part tasks
+
+
 ## [Version 3.4.36, Build 333] - 2026-10-29Z
 
 - fix(build): keep the Main UI previews inside the DEBUG block (#1376)

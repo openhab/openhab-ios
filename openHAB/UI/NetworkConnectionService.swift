@@ -106,9 +106,8 @@ class NetworkConnectionService: ObservableObject {
                 debounceTask = Task {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                     guard !Task.isCancelled else { return }
-                    let trackedConnections = capturedSettings.trackedConnections
                     let sseCommandItem = capturedSettings.sseCommandItem
-                    await NetworkTracker.shared.startTracking(connectionConfigurations: trackedConnections)
+                    await NetworkTracker.shared.startTracking(for: capturedSettings)
                     if !capturedSettings.demomode {
                         await ItemEventStream.trackItems(sseCommandItem.isEmpty ? [] : [sseCommandItem])
                     }

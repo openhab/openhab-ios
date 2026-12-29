@@ -40,7 +40,13 @@ class OpenHABWebViewModel: ObservableObject {
     /// True once the Main UI SPA has established its SSE connection.
     @Published private(set) var isSSEConnected = false
     /// The page's navbar, as sent over the bridge. Empty until the first `navbar.state`.
-    @Published private(set) var navbar = OHBridgeNavbarState.empty
+    @Published private(set) var navbar = OHBridgeNavbarState.empty {
+        didSet { voice.info = navbar.actions.lazy.compactMap(\.voice).first }
+    }
+
+    /// What Main UI's voice dialog is doing, for the voice button. Kept apart from `navbar`
+    /// because the level changes 15 times a second, and only the voice button should redraw.
+    let voice = MainUIVoice()
     /// Main UI's sidebar, as sent over the bridge. Nil until the first `menu.state`; kept across
     /// reloads of the same home so the menu doesn't empty while a page loads.
     @Published private(set) var menu: OHBridgeMenuState?
@@ -283,13 +289,17 @@ class OpenHABWebViewModel: ObservableObject {
 
         let isCloudConnection = activeConfig.isCloudConnection
         let homeId = currentPrefs.id
+        let isNewWebView = views[homeId] == nil
         let newWebview = getOrCreateWebView(for: homeId, isCloudConnection: isCloudConnection)
+        let webViewLine = WebViewLoadTiming.webViewLogLine(isNew: isNewWebView, isSwitch: newWebview !== webView)
+        Logger.webViewLoad.notice("Main UI load: \(webViewLine, privacy: .public)")
         // The home is known now, so the sign-in can be looked up for it.
         refreshAuthTracking()
         if newWebview !== webView {
             webView.stopLoading()
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
+            handOverMicrophone(from: webView, to: newWebview)
             webView = newWebview
             bridge.webView = newWebview
             showMenu(of: newWebview)
@@ -298,6 +308,7 @@ class OpenHABWebViewModel: ObservableObject {
         self.basePath = basePath
         installUserScripts(on: webView, restore: restore?.history, props: restore?.props, basePath: basePath)
 
+        Logger.webViewLoad.notice("Main UI load: \(WebRouteRestore.logDescription(restore: restore, path: path, defaultPath: defaultPath), privacy: .public)")
         Logger.viewController.info("Loading URL: \(modifiedUrl)")
         // Local avoids `self.` inside the Logger interpolation, which redundantSelf would strip.
         let webViewID = ObjectIdentifier(webView).debugDescription
@@ -393,6 +404,17 @@ class OpenHABWebViewModel: ObservableObject {
 
     // MARK: - WKWebView instance management
 
+    /// A web view kept for another home still runs Main UI's voice, which may listen for a wake word.
+    /// Mute it off screen rather than stop it, so its voice picks up again when the home comes back.
+    private func handOverMicrophone(from old: WKWebView, to new: WKWebView) {
+        if old.microphoneCaptureState == .active {
+            old.setMicrophoneCaptureState(.muted)
+        }
+        if new.microphoneCaptureState == .muted {
+            new.setMicrophoneCaptureState(.active)
+        }
+    }
+
     private func getOrCreateWebView(for id: UUID, isCloudConnection: Bool) -> WKWebView {
         currentHomeId = id
         if let existing = views[id] {
@@ -408,6 +430,7 @@ class OpenHABWebViewModel: ObservableObject {
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
 
         let newWebView = WKWebView(frame: .zero, configuration: config)
+        WebTypingActivity.addHandler(to: config.userContentController)
         // The Coordinator hooks up the messages these scripts send back.
         installUserScripts(on: newWebView, restore: nil)
         newWebView.scrollView.bounces = false
@@ -623,10 +646,15 @@ private extension OpenHABWebViewModel {
     func installUserScripts(on webView: WKWebView, restore: [String]?, props: [String]? = nil, basePath: String = "") {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
+        // First, so the shim can add its own marks.
+        controller.addUserScript(
+            WKUserScript(source: WebViewLoadTiming.script, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
         bridge.installScripts(on: controller, restore: restore, props: props, basePath: basePath, layout: currentLayout())
         controller.addUserScript(
             WKUserScript(source: webViewExternalURLInterceptorJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
+        WebTypingActivity.addScript(to: controller)
         #if DEBUG
         controller.addUserScript(
             WKUserScript(source: webViewUITestProbeJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -641,6 +669,7 @@ private extension OpenHABWebViewModel {
         controller.addUserScript(
             WKUserScript(source: webViewExternalURLInterceptorJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
+        WebTypingActivity.addScript(to: controller)
         #if DEBUG
         controller.addUserScript(
             WKUserScript(source: webViewUITestProbeJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -777,6 +806,8 @@ extension OpenHABWebViewModel {
                 authTracker.report(state, from: key)
             }
             publishAuthStatus()
+        case let .voiceLevel(level):
+            voice.level = min(max(level, 0), 1)
         }
     }
 

@@ -79,6 +79,8 @@ struct OHBridgeHostInfo: Encodable {
     let initialHistory: [String]?
     let initialProps: [OHBridgeProps]?
     let layout: OHBridgeLayout
+    /// The web view plays and records audio without a touch in the page first.
+    let autoplay = true
 }
 
 /// What a page was opened with. The app never looks inside, it only keeps it and hands it back,
@@ -200,6 +202,8 @@ struct OHBridgeNavbarState: Decodable, Equatable {
     let hidden: Bool
     /// Hidden because a card, popup or search covers the page, not because the page scrolled.
     var covered: Bool?
+    /// The page has no navbar at all (`hideNavbar`, e.g. in kiosk mode), as opposed to one that scrolled away.
+    var noNavbar: Bool?
     let back: Back?
     let leading: [OHBridgeNavbarAction]
     let trailing: [OHBridgeNavbarAction]
@@ -216,14 +220,39 @@ struct OHBridgeNavbarAction: Decodable, Equatable, Identifiable {
     let label: String
     let icon: OHBridgeIcon?
     let disabled: Bool?
+    /// Set on the voice button.
+    var voice: OHBridgeVoice?
 
     /// What VoiceOver reads and UI tests find the button by: the label, or for an icon-only
-    /// button its icon's name, e.g. "square list" for `f7:square_list`.
+    /// button its icon's name, e.g. "square list" for `f7:square_list`. The voice button's icon
+    /// changes with its state, so it gets a fixed name.
     var accessibilityName: String {
-        guard label.isEmpty, let name = icon?.name else { return label }
+        guard label.isEmpty else { return label }
+        if voice != nil {
+            return String(localized: "Voice")
+        }
+        guard let name = icon?.name else { return label }
         let glyph = name.split(separator: ":").last.map(String.init) ?? name
         return glyph.replacing("_", with: " ")
     }
+}
+
+/// What Main UI's voice dialog is doing.
+struct OHBridgeVoice: Decodable, Equatable {
+    /// offline, idle, triggered, listening, thinking or speaking.
+    let state: String
+    /// Waiting for the wake word.
+    let wakeWord: Bool
+
+    /// The page sends `voice.level` in these states.
+    var followsLevel: Bool {
+        state == "listening" || state == "speaking"
+    }
+}
+
+struct OHBridgeVoiceLevel: Decodable {
+    /// The microphone or speaker level, from 0 to 1.
+    let level: Double
 }
 
 /// Who is signed in to Main UI, as the page reports it in `auth.state`.

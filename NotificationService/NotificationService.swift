@@ -319,22 +319,18 @@ actor NotificationServiceHandler {
         await Preferences.prepareForAppExtensionAccess()
 
         let tracker = NetworkTracker(timeout: NotificationServiceHandler.networkTimeout)
-        let connections: [ConnectionConfiguration]
+        let home: HomePreferences
 
         if let cloudUserId,
            let instance = await Preferences.shared.storedHome(forCloudUserId: cloudUserId) {
             Logger.notificationService.info("Setting up network tracking for \(cloudUserId)")
-            connections = [instance.localConnectionConfig, instance.remoteConnectionConfig]
+            home = instance
         } else {
             Logger.notificationService.info("Using default connection configurations")
-            let currentHomePreferences = await Preferences.shared.currentHomePreferences
-            connections = [
-                currentHomePreferences.localConnectionConfig,
-                currentHomePreferences.remoteConnectionConfig
-            ]
+            home = await Preferences.shared.currentHomePreferences
         }
 
-        await tracker.startTracking(connectionConfigurations: connections)
+        await tracker.startTracking(for: home)
         networkTracker = tracker
         return tracker
     }
