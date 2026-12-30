@@ -66,7 +66,10 @@ public final class ServerCertificateManager {
         }
     }
 
-    func wrapperSecTrustEvaluate(serverTrust: SecTrust) -> SecTrustResultType {
+    /// Runs off the main actor: the evaluation can block on network requests, and Security warns
+    /// when it is called on the main thread.
+    @concurrent
+    nonisolated func wrapperSecTrustEvaluate(serverTrust: SecTrust) async -> SecTrustResultType {
         var result: SecTrustResultType = .invalid
 
         // SecTrustEvaluate is deprecated.
@@ -81,7 +84,9 @@ public final class ServerCertificateManager {
     /// Evaluates trust received during SSL negotiation and checks it against known ones,
     /// against policy setting to ignore certificate errors and so on.
     public func evaluate(_ serverTrust: SecTrust, forHost domain: String) async throws {
-        let evaluateResult = wrapperSecTrustEvaluate(serverTrust: serverTrust)
+        // SecTrust isn't Sendable, but nothing else uses it until the evaluation has returned
+        nonisolated(unsafe) let evaluatedTrust = serverTrust
+        let evaluateResult = await wrapperSecTrustEvaluate(serverTrust: evaluatedTrust)
 
         // This means that system thinks this is a legal/usable certificate, just permit the connection
         if evaluateResult.isAny(of: .unspecified, .proceed) || ignoreSSL {
