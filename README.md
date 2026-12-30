@@ -229,8 +229,8 @@ Any non global app specific settings will be applied to the current home.
 <table>
 <tr>
 <td align="center"><img alt="CarPlay with big buttons" src="./doc/carplay-big-buttons.png" width="200"><br>Big buttons</td>
-<td align="center"><img alt="CarPlay with buttons across the top" src="./doc/carplay-icon-tabs.png" width="200"><br>Buttons on top</td>
-<td align="center"><img alt="CarPlay with tabs" src="./doc/carplay-text-tabs.png" width="200"><br>Tabs</td>
+<td align="center"><img alt="CarPlay tabs with icons" src="./doc/carplay-icon-tabs.png" width="200"><br>Tabs with icons</td>
+<td align="center"><img alt="CarPlay tabs with text" src="./doc/carplay-text-tabs.png" width="200"><br>Tabs with text</td>
 <td align="center"><img alt="CarPlay as one list" src="./doc/carplay-simple.png" width="200"><br>Simple list</td>
 </tr>
 </table>
@@ -250,7 +250,7 @@ Each home can have its own CarPlay sitemap.
 - Switches, dimmers, setpoints, selections, rollershutters and text items show up. Other widgets are ignored.
 - A sitemap with only simple switches or push buttons (8 or fewer, no groups) shows as big buttons. One tap and it's done.
 - Anything else shows as a list. Tap a row to view/control it.
-- Put items inside a `Text` item to group them. Groups with icons show as buttons across the top (iOS 26 and later), otherwise as tabs. If everything is in a single group, it shows as one simple list.
+- Put items inside a `Text` item to group them. Each group becomes a tab: with icons if your groups have them (iOS 26 and later), otherwise with text. If everything is in a single group, it shows as one simple list.
 
 ### Tips
 
@@ -260,7 +260,7 @@ Each home can have its own CarPlay sitemap.
 - Make icons light up with `iconcolor`, like `iconcolor=[Office_Light>0="orange"]`.
 - CarPlay does not support sliders, so dimmers and setpoints get - and + buttons instead. Step values for setpoint buttons can be customized with a `step` attribute, like `step=25`.
 
-An example with buttons across the top:
+Tabs with icons:
 
 ```
 sitemap car label="CarPlay" {
@@ -278,7 +278,7 @@ sitemap car label="CarPlay" {
 }
 ```
 
-Tabs with just text:
+Tabs with text:
 
 ```
 sitemap car_tabs label="CarPlay Tabs" {
@@ -296,7 +296,7 @@ sitemap car_tabs label="CarPlay Tabs" {
 }
 ```
 
-If a group is tied to an item, like `Text label="Lights" item=All_Lights`, openHAB may pick an icon for it. Add `icon="none"` to keep it a tab.
+If a group is tied to an item, like `Text label="Lights" item=All_Lights`, openHAB may pick an icon for it. Add `icon="none"` to keep text tabs.
 
 A single simple list:
 
