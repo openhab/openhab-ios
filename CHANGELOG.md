@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [Version 3.4.48, Build 346] - 2027-01-01Z
+
+- feat(fastlane): improve the App Store screenshots (#1398)
+- Fix screensaver and keep-awake regressions (#1418)
+
 ## [Version 3.4.47, Build 345] - 2026-12-25Z
 
 - Fix sitemap slider release command burst (#1389)
