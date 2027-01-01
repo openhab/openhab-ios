@@ -77,4 +77,14 @@ public struct WidgetDisplayState: Sendable, Equatable {
     public func isPressReleaseBlocked(for mapping: OpenHABWidgetMapping) -> Bool {
         needsConfirmation && mapping.hasPressReleaseBehavior
     }
+
+    /// The server's label with its number replaced, so "30 %" becomes "33 %".
+    public func labelValue(showing value: Double) -> String? {
+        guard let labelValue, let match = labelValue.firstMatch(of: /-?\d+(?<separator>[.,])?\d*/) else { return nil }
+        var text = value.valueText(step: step)
+        if match.output.separator == "," {
+            text = text.replacingOccurrences(of: ".", with: ",")
+        }
+        return labelValue.replacingCharacters(in: match.range, with: text)
+    }
 }
