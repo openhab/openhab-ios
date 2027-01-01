@@ -47,6 +47,7 @@ Beta V1 releases are available on [TestFlight](https://testflight.apple.com/join
 * [Apple Watch](#apple-watch-configuration) companion app
 * [Shortcuts](#shortcuts)
 * [Multiple Home Support](#multiple-homes)
+* [CarPlay](#carplay)
 
 ## App Configuration
 
@@ -222,6 +223,101 @@ The app now supports multiple homes, allowing you to connect to multiple openHAB
 Any non global app specific settings will be applied to the current home.
 
 - To switch homes, select the home to control and then navigate back.
+
+## CarPlay
+
+<table>
+<tr>
+<td align="center"><img alt="CarPlay with big buttons" src="./doc/carplay-big-buttons.png" width="200"><br>Big buttons</td>
+<td align="center"><img alt="CarPlay tabs with icons" src="./doc/carplay-icon-tabs.png" width="200"><br>Tabs with icons</td>
+<td align="center"><img alt="CarPlay tabs with text" src="./doc/carplay-text-tabs.png" width="200"><br>Tabs with text</td>
+<td align="center"><img alt="CarPlay as one list" src="./doc/carplay-simple.png" width="200"><br>Simple list</td>
+</tr>
+</table>
+
+Control your home right from your car's screen. Open the garage, lock up, or dim the lights without picking up your phone.
+
+### Getting started
+
+1. Make a sitemap just for the car. Smaller sitemaps are recommended as the display can only render a small number of rows.
+2. Pick it in the app under Settings > Sitemap Settings > Sitemap for CarPlay. You can also long-press it in the side menu, and a steering wheel appears next to it.
+3. Connect to CarPlay and open openHAB.
+
+Each home can have its own CarPlay sitemap.
+
+### What you'll see
+
+- Switches, dimmers, setpoints, selections, rollershutters and text items show up. Other widgets are ignored.
+- A sitemap with only simple switches or push buttons (8 or fewer, no groups) shows as big buttons. One tap and it's done.
+- Anything else shows as a list. Tap a row to view/control it.
+- Put items inside a `Text` item to group them. Each group becomes a tab: with icons if your groups have them (iOS 26 and later), otherwise with text. If everything is in a single group, it shows as one simple list.
+
+### Tips
+
+- Short labels fit best on a car screen.
+- Show the state in the label, like `label="Office Lights [%d %%]"`.
+- Use any icon, including modern ones like `icon="iconify:mdi:garage"`.
+- Make icons light up with `iconcolor`, like `iconcolor=[Office_Light>0="orange"]`.
+- CarPlay does not support sliders, so dimmers and setpoints get - and + buttons instead. Step values for setpoint buttons can be customized with a `step` attribute, like `step=25`.
+
+Tabs with icons:
+
+```
+sitemap car label="CarPlay" {
+    Text label="Garage" icon="iconify:mdi:garage-variant" {
+        Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
+    }
+    Text label="Lights" icon="iconify:mdi:lightbulb-group" {
+        Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
+        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
+    }
+    Text label="Climate" icon="iconify:mdi:thermostat" {
+        Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+        Setpoint item=Heat_Setpoint label="Heat [%.1f °F]" icon="iconify:mdi:fire" minValue=60 maxValue=80 step=0.5
+    }
+}
+```
+
+Tabs with text:
+
+```
+sitemap car_tabs label="CarPlay Tabs" {
+    Text label="Garage" {
+        Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
+    }
+    Text label="Lights" {
+        Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
+        Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
+    }
+    Text label="Climate" {
+        Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+        Setpoint item=Heat_Setpoint label="Heat [%.1f °F]" icon="iconify:mdi:fire" minValue=60 maxValue=80 step=0.5
+    }
+}
+```
+
+If a group is tied to an item, like `Text label="Lights" item=All_Lights`, openHAB may pick an icon for it. Add `icon="none"` to keep text tabs.
+
+A single simple list:
+
+```
+sitemap car_list label="CarPlay List" {
+    Switch item=Garage_Door label="Garage Door" icon="iconify:mdi:garage-variant" mappings=[UP="Open", STOP="Stop", DOWN="Close"]
+    Switch item=Porch_Light label="Porch" icon="iconify:mdi:coach-lamp" iconcolor=[Porch_Light==ON="orange"]
+    Slider item=Office_Light label="Office [%d %%]" icon="iconify:mdi:lightbulb" iconcolor=[Office_Light>0="orange"] step=25
+    Text item=Indoor_Temperature label="Temperature [%.1f °F]" icon="iconify:mdi:thermometer"
+}
+```
+
+Big buttons, one tap each:
+
+```
+sitemap car_buttons label="CarPlay Buttons" {
+    Switch item=Porch_Light label="Porch" icon="light"
+    Switch item=Office_Light label="Office" icon="light"
+    Switch item=Coffee_Maker label="Coffee" icon="poweroutlet"
+}
+```
 
 ## Main UI and Sitemap Usage
 

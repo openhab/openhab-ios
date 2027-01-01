@@ -26,6 +26,13 @@ public final class OpenHABAccessTokenAdapter {
             return urlRequest
         }
 
+        // Only for the server itself, never a third party such as api.iconify.design.
+        guard let host = urlRequest.url?.host(),
+              let serverHost = URL(string: connectionConfiguration.url)?.host(),
+              host.caseInsensitiveCompare(serverHost) == .orderedSame else {
+            return urlRequest
+        }
+
         let user = connectionConfiguration.username
         let password = connectionConfiguration.password
         guard !user.isEmpty, !password.isEmpty else {
