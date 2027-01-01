@@ -56,6 +56,34 @@ struct RowLayoutPolicyTests {
         #expect(SitemapPresentationPolicy.columnCount(for: 1400, horizontalSizeClass: .regular) == 3)
     }
 
+    @Test(
+        "The Maximum Columns setting caps the columns the width has room for",
+        arguments: [
+            (width: 1400.0, maximumColumns: 3, expected: 3),
+            (width: 1400.0, maximumColumns: 2, expected: 2),
+            (width: 1400.0, maximumColumns: 1, expected: 1),
+            (width: 668.0, maximumColumns: 3, expected: 2),
+            (width: 668.0, maximumColumns: 2, expected: 2),
+            (width: 668.0, maximumColumns: 1, expected: 1)
+        ]
+    )
+    func sitemapGridRespectsMaximumColumnsSetting(width: Double, maximumColumns: Int, expected: Int) {
+        #expect(
+            SitemapPresentationPolicy.columnCount(
+                for: width,
+                horizontalSizeClass: .regular,
+                maximumColumns: maximumColumns
+            ) == expected
+        )
+    }
+
+    @Test
+    func maximumColumnsSettingNeverAddsColumns() {
+        #expect(SitemapPresentationPolicy.columnCount(for: 1400, horizontalSizeClass: .compact, maximumColumns: 3) == 1)
+        // A value outside the setting's range still leaves one column.
+        #expect(SitemapPresentationPolicy.columnCount(for: 1400, horizontalSizeClass: .regular, maximumColumns: 0) == 1)
+    }
+
     @Test
     func regularGridRowsUseConsistentHeight() {
         let widget = makeLinkedWidget(widgetID: "text-linked", type: .text, label: "Linked Text")

@@ -279,21 +279,32 @@ public struct ApplicationPreferences: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case showSearchField
         case sitemapDiagnosticsLogging
+        case maximumSitemapColumns
     }
+
+    /// The most columns a sitemap ever uses, on the widest screen.
+    public static let sitemapColumnsLimit = 3
 
     public var showSearchField = true
     public var sitemapDiagnosticsLogging = false
+    /// The most columns a sitemap uses, however wide the screen is. The default does not limit it.
+    public var maximumSitemapColumns = ApplicationPreferences.sitemapColumnsLimit
 
     public nonisolated init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         showSearchField = try container.decodeIfPresent(Bool.self, forKey: .showSearchField) ?? true
         sitemapDiagnosticsLogging = try container.decodeIfPresent(Bool.self, forKey: .sitemapDiagnosticsLogging) ?? false
+        // Missing for users who saved their preferences before the setting existed: no limit, as before.
+        maximumSitemapColumns = try container.decodeIfPresent(Int.self, forKey: .maximumSitemapColumns)
+            ?? ApplicationPreferences.sitemapColumnsLimit
     }
 
     public init(showSearchField: Bool = true,
-                sitemapDiagnosticsLogging: Bool = false) {
+                sitemapDiagnosticsLogging: Bool = false,
+                maximumSitemapColumns: Int = ApplicationPreferences.sitemapColumnsLimit) {
         self.showSearchField = showSearchField
         self.sitemapDiagnosticsLogging = sitemapDiagnosticsLogging
+        self.maximumSitemapColumns = maximumSitemapColumns
     }
 }
 
@@ -371,8 +382,7 @@ public actor Preferences {
 
     @UserDefaultObject(
         "applicationPreferences",
-        defaultValue:
-        ApplicationPreferences()
+        defaultValue: ApplicationPreferences()
     )
     public private(set) var applicationPreferences: ApplicationPreferences
 
