@@ -28,7 +28,16 @@ private class ScreenSaverHostingViewController: UIViewController {
 final class ScreenSaverManager: NSObject {
     static let shared = ScreenSaverManager()
 
-    private(set) var configuration = ScreenSaverConfiguration()
+    private(set) var configuration = ScreenSaverConfiguration() {
+        didSet {
+            for recognizer in touchRecognizers.allObjects {
+                recognizer.isEnabled = configuration.isEnabled
+            }
+        }
+    }
+
+    /// The recognizers in the app's windows. They only get touches while the saver is turned on.
+    private let touchRecognizers = NSHashTable<TouchActivityRecognizer>.weakObjects()
 
     private(set) var idleTimer: Timer?
 
@@ -87,7 +96,10 @@ final class ScreenSaverManager: NSObject {
     /// The saver's own window already has a recognizer, which wakes it, see `showSaver()`.
     private func trackTouches(in window: UIWindow) {
         guard window.gestureRecognizers?.contains(where: { $0 is TouchActivityRecognizer }) != true else { return }
-        window.addGestureRecognizer(TouchActivityRecognizer { [weak self] in self?.noteUserActivity() })
+        let recognizer = TouchActivityRecognizer { [weak self] in self?.noteUserActivity() }
+        recognizer.isEnabled = configuration.isEnabled
+        touchRecognizers.add(recognizer)
+        window.addGestureRecognizer(recognizer)
     }
 
     /// Dismisses the saver and stops the idle time until something restarts it.
