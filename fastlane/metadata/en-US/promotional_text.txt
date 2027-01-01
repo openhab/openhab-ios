@@ -1,1 +1,1 @@
-
+An even faster, more reliable openHAB app with support for App Intents allowing for a more reliable interaction with ShortCuts

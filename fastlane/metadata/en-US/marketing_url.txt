@@ -1,1 +1,1 @@
-http://www.openhabfoundation.org
+https://www.openhabfoundation.org
