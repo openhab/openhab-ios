@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -276,7 +276,7 @@ final class NotificationActionService {
             case .wake: NotificationCenter.default.post(name: .wakeScreenSaver, object: nil)
             }
         case let .idleTimer(enabled):
-            IdleTimerService.shared.isDisabled = !enabled
+            IdleTimerService.shared.applyCommand(isDisabled: !enabled)
         case let .brightness(value):
             UIApplication.shared.firstKeyWindow?.windowScene?.screen.brightness = value
         case let .tts(text, language, voiceName):

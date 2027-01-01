@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -23,6 +23,13 @@ public final class OpenHABAccessTokenAdapter {
         guard let connectionConfiguration else { return urlRequest }
         guard connectionConfiguration.alwaysSendBasicAuth || connectionConfiguration.isCloudConnection else {
             // The user did not choose for the credentials to be sent with every request.
+            return urlRequest
+        }
+
+        // Only for the server itself, never a third party such as api.iconify.design.
+        guard let host = urlRequest.url?.host(),
+              let serverHost = URL(string: connectionConfiguration.url)?.host(),
+              host.caseInsensitiveCompare(serverHost) == .orderedSame else {
             return urlRequest
         }
 

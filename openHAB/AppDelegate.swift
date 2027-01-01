@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -83,6 +83,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
         UNUserNotificationCenter.current().delegate = notificationDelegate
 
+        // Here, not in the root view, which never appears when CarPlay launches the app.
+        ImageDownloader.default.authenticationChallengeResponder = self
+
         Logger.appDelegate.info("didFinishLaunchingWithOptions ended")
 
         // Defer non-essential initialization to after first frame renders
@@ -128,6 +131,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         configureImageCoders()
 
         ScreenSaverManager.shared.applyCurrentPreferences()
+        Task { await IdleTimerService.shared.applyPreference() }
         // Start monitoring items for widget updates after the app is configured.
         WidgetItemMonitor.shared.startMonitoring()
     }
@@ -228,18 +232,26 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+// MARK: - Kingfisher authentication
+
+extension AppDelegate: AuthenticationChallengeResponsible {
+    nonisolated func downloader(_ downloader: ImageDownloader,
+                                didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        await onReceiveSessionChallenge(with: challenge)
+    }
+
+    nonisolated func downloader(_ downloader: ImageDownloader,
+                                task: URLSessionTask,
+                                didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        await onReceiveSessionTaskChallenge(with: challenge)
+    }
+}
+
 extension Notification.Name {
     static let openHABDidReceiveNotification = Notification.Name("openHABDidReceiveNotification")
 }
 
 extension AppDelegate {
-    func applicationWillResignActive(_ application: UIApplication) {
-        // Dismiss the screensaver overlay and restore brightness before the app leaves the
-        // foreground (Control Center, an incoming call, the app switcher, backgrounding, etc.),
-        // rather than leaving that cleanup to happen reactively on the next touch.
-        NotificationCenter.default.post(name: .disableScreenSaver, object: nil)
-    }
-
     func application(_ application: UIApplication, shouldSaveApplicationState coder: NSCoder) -> Bool {
         false
     }
@@ -291,10 +303,6 @@ extension AppDelegate {
 
     func applicationDidBecomeActive(_ application: UIApplication) {
         NotificationCenter.default.post(name: .appDidBecomeActive, object: nil)
-        Task { @MainActor in
-            ScreenSaverManager.shared.applyCurrentPreferences()
-        }
-
         Task {
             await WidgetItemMonitor.shared.cleanupStaleItems()
         }

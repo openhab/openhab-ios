@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -430,6 +430,7 @@ class OpenHABWebViewModel: ObservableObject {
         config.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
 
         let newWebView = WKWebView(frame: .zero, configuration: config)
+        WebTypingActivity.addHandler(to: config.userContentController)
         // The Coordinator hooks up the messages these scripts send back.
         installUserScripts(on: newWebView, restore: nil)
         newWebView.scrollView.bounces = false
@@ -653,6 +654,7 @@ private extension OpenHABWebViewModel {
         controller.addUserScript(
             WKUserScript(source: webViewExternalURLInterceptorJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
+        WebTypingActivity.addScript(to: controller)
         #if DEBUG
         controller.addUserScript(
             WKUserScript(source: webViewUITestProbeJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -667,6 +669,7 @@ private extension OpenHABWebViewModel {
         controller.addUserScript(
             WKUserScript(source: webViewExternalURLInterceptorJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
+        WebTypingActivity.addScript(to: controller)
         #if DEBUG
         controller.addUserScript(
             WKUserScript(source: webViewUITestProbeJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)

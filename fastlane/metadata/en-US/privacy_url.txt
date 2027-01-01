@@ -1,1 +1,1 @@
-http://www.openhabfoundation.org/privacy.html
+https://www.openhabfoundation.org/privacy.html

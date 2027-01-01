@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -9,6 +9,7 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import OpenHABCore
 import UIKit
 
 /// Centralises UIApplication.isIdleTimerDisabled so callers outside the
@@ -22,5 +23,31 @@ final class IdleTimerService {
         set { UIApplication.shared.isIdleTimerDisabled = newValue }
     }
 
+    /// What the `device:idletimer` command asked for. Wins over the setting until that is changed.
+    private var commandedIsDisabled: Bool?
+
     private init() {}
+
+    func applyCommand(isDisabled: Bool) {
+        commandedIsDisabled = isDisabled
+        self.isDisabled = isDisabled
+    }
+
+    /// The user changed the "Disable Idle Timeout" setting.
+    func applyChangedPreference() async {
+        commandedIsDisabled = nil
+        await applyPreference()
+    }
+
+    /// Applies the "Disable Idle Timeout" setting, whatever the app is showing.
+    func applyPreference(_ preferences: Preferences = .shared) async {
+        #if DEBUG
+        if let idleOff = ProcessInfo.processInfo.environment["UITestIdleOff"] {
+            isDisabled = idleOff == "1"
+            return
+        }
+        #endif
+        let idleOff = await preferences.idleOff
+        isDisabled = commandedIsDisabled ?? idleOff
+    }
 }

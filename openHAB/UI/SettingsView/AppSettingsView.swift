@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -97,6 +97,9 @@ struct AppSettingsView: View, SettingsSheetView {
 
     private func saveSettings() async {
         await Preferences.shared.setIdleOff(current.idleOff)
+        if current.idleOff != initial.idleOff {
+            await IdleTimerService.shared.applyChangedPreference()
+        }
         await Preferences.shared.setSendCrashReports(current.sendCrashReports)
         await Preferences.shared.setHideStatusBar(current.hideStatusBar)
         await Preferences.shared.setHideNavigationBar(current.hideNavigationBar)

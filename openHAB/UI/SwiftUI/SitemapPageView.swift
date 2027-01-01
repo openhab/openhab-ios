@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -19,11 +19,9 @@ struct SitemapPageView: View {
     @StateObject var viewModel = SitemapPageViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var idleTimerDisabled = false
     @State private var scrollPosition = ScrollPosition()
     @State private var showScrollToTop = false
     @State private var prefsHideStatusBar = false
-    @State private var prefsIdleOff = false
     @State private var gridLayoutCache = SitemapGridLayoutCache()
     /// Sub-pages are created while the app is already active, so the first .active transition they
     /// observe is a genuine return from background — don't skip it. Root pages start false to skip
@@ -47,7 +45,6 @@ struct SitemapPageView: View {
             .task {
                 viewModel.startPageHandling()
                 prefsHideStatusBar = await Preferences.shared.hideStatusBar
-                prefsIdleOff = await Preferences.shared.idleOff
             }
             .onAppear(perform: handleAppear)
             .onDisappear(perform: handleDisappear)
@@ -144,19 +141,10 @@ struct SitemapPageView: View {
 
     private func handleAppear() {
         viewModel.markAppeared()
-        // Disable idle timer if configured in settings
-        if prefsIdleOff {
-            IdleTimerService.shared.isDisabled = true
-            idleTimerDisabled = true
-        }
     }
 
     private func handleDisappear() {
         viewModel.stopPageHandling()
-        // Re-enable idle timer when leaving the view
-        if idleTimerDisabled {
-            IdleTimerService.shared.isDisabled = false
-        }
     }
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {

@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -679,13 +679,14 @@ extension SitemapRowInputMapper {
             labelColor: snapshot.labelColor,
             valueColor: snapshot.valueColor,
             shouldSendUpdatesDuringMove: snapshot.shouldUseSliderUpdatesDuringMove(),
+            liveUpdatesFollowPreference: snapshot.releaseOnly == nil,
             serverValue: adjustedToStep(serverValue, displayState: displayState),
             icon: rowIconInput(from: snapshot),
             itemName: snapshot.item?.name
         )
     }
 
-    private static func resolvedUnit(from snapshot: WidgetMappingSnapshot) -> String? {
+    static func resolvedUnit(from snapshot: WidgetMappingSnapshot) -> String? {
         if let explicitUnit = snapshot.unit, !explicitUnit.isEmpty {
             return explicitUnit
         }

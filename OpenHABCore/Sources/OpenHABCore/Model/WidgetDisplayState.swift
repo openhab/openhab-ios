@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -62,5 +62,15 @@ public struct WidgetDisplayState: Sendable, Equatable {
         self.hasPressReleaseMappings = hasPressReleaseMappings
         self.selectedIndex = selectedIndex
         self.selectedLabel = selectedLabel
+    }
+
+    /// The server's label with its number replaced, so "30 %" becomes "33 %".
+    public func labelValue(showing value: Double) -> String? {
+        guard let labelValue, let match = labelValue.firstMatch(of: /-?\d+(?<separator>[.,])?\d*/) else { return nil }
+        var text = value.valueText(step: step)
+        if match.output.separator == "," {
+            text = text.replacingOccurrences(of: ".", with: ",")
+        }
+        return labelValue.replacingCharacters(in: match.range, with: text)
     }
 }

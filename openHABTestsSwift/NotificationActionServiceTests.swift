@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -30,7 +30,7 @@ private func makeService(retries: Int = 0) -> NotificationActionService {
 
 // MARK: - Suite
 
-@Suite("NotificationActionService")
+@Suite("NotificationActionService", .serialized)
 @MainActor
 struct NotificationActionServiceTests {
     // MARK: - Navigation commands (synchronous dispatch)
@@ -247,6 +247,35 @@ struct NotificationActionServiceTests {
         IdleTimerService.shared.isDisabled = true
         svc.handleNotificationInternal("device:idleTimer:enable")
         #expect(IdleTimerService.shared.isDisabled == false)
+    }
+
+    @Test("The Disable Idle Timeout setting is applied")
+    func idleTimerFollowsPreference() async {
+        let original = await Preferences.shared.idleOff
+        // One after the other, because they share the stored setting.
+        for idleOff in [true, false] {
+            await Preferences.shared.setIdleOff(idleOff)
+            IdleTimerService.shared.isDisabled = !idleOff
+
+            await IdleTimerService.shared.applyChangedPreference()
+
+            #expect(IdleTimerService.shared.isDisabled == idleOff)
+        }
+        await Preferences.shared.setIdleOff(original)
+    }
+
+    @Test("device:idleTimer:disable outlasts the setting being applied again")
+    func idleTimerCommandWinsOverPreference() async {
+        let original = await Preferences.shared.idleOff
+        await Preferences.shared.setIdleOff(false)
+
+        makeService().handleNotificationInternal("device:idleTimer:disable")
+        await IdleTimerService.shared.applyPreference()
+        #expect(IdleTimerService.shared.isDisabled)
+
+        await IdleTimerService.shared.applyChangedPreference()
+        #expect(!IdleTimerService.shared.isDisabled)
+        await Preferences.shared.setIdleOff(original)
     }
 
     // MARK: - withRetry

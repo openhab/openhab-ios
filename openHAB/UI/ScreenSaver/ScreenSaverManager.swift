@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -30,11 +30,14 @@ final class ScreenSaverManager: NSObject {
 
     private(set) var configuration = ScreenSaverConfiguration()
 
-    private var idleTimer: Timer?
+    private(set) var idleTimer: Timer?
+
+    /// Set by the `device:screensaver:disable` command, until `activate`.
+    private var isDisabledByCommand = false
 
     private weak var window: UIWindow?
 
-    private var overlayWindow: UIWindow?
+    private(set) var overlayWindow: UIWindow?
 
     private var previousBrightness: CGFloat?
 
@@ -44,8 +47,14 @@ final class ScreenSaverManager: NSObject {
 
     private var lastActivity: Date?
 
-    override private init() {
+    /// Internal for tests; the app uses `shared`.
+    override init() {
         super.init()
+        // The keyboard is in a window of its own, so its touches are not seen by a recognizer in the app's.
+        for name in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(noteUserActivity), name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeVisible), name: UIWindow.didBecomeVisibleNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleDisableNotification), name: .disableScreenSaver, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleWakeNotification), name: .wakeScreenSaver, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(handleActivateNotification), name: .activateScreenSaver, object: nil)
@@ -54,25 +63,51 @@ final class ScreenSaverManager: NSObject {
     func startMonitoring(window: UIWindow, configuration: ScreenSaverConfiguration = ScreenSaverConfiguration()) {
         self.configuration = configuration
         self.window = window
+        trackTouches(in: window)
         resetIdleTimer()
     }
 
-    /// Convenience variant that finds the key window internally — callers
+    /// Convenience variant that finds the app's main window internally — callers
     /// outside the UIKit layer do not need to pass a UIWindow.
     func startMonitoring(configuration: ScreenSaverConfiguration = ScreenSaverConfiguration()) {
-        guard let keyWindow = UIApplication.shared.connectedScenes
+        guard let windows = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })?
-            .windows
-            .first(where: { $0.isKeyWindow }) else { return }
-        startMonitoring(window: keyWindow, configuration: configuration)
+            .windows,
+            let mainWindow = Self.mainWindow(among: windows) else { return }
+        windows.forEach(trackTouches)
+        startMonitoring(window: mainWindow, configuration: configuration)
+    }
+
+    /// The rearmost normal window. Not the key window: that can be the saver's, or a video's in full screen.
+    static func mainWindow(among windows: [UIWindow]) -> UIWindow? {
+        windows.first { $0.windowLevel == .normal }
+    }
+
+    /// The saver's own window already has a recognizer, which wakes it, see `showSaver()`.
+    private func trackTouches(in window: UIWindow) {
+        guard window.gestureRecognizers?.contains(where: { $0 is TouchActivityRecognizer }) != true else { return }
+        window.addGestureRecognizer(TouchActivityRecognizer { [weak self] in self?.noteUserActivity() })
+    }
+
+    /// Dismisses the saver and stops the idle time until something restarts it.
+    func suspend() {
+        idleTimer?.invalidate()
+        dismissSaverIfNeeded()
     }
 
     /// Fetches the current screensaver preferences in one actor hop and (re)starts monitoring.
     func applyCurrentPreferences() {
         Task {
-            let prefs = await Preferences.shared.screensaverPreferences()
-            startMonitoring(configuration: ScreenSaverConfiguration(prefs))
+            var configuration = await ScreenSaverConfiguration(Preferences.shared.screensaverPreferences())
+            #if DEBUG
+            if let seconds = ProcessInfo.processInfo.environment["UITestScreenSaverSeconds"].flatMap(Double.init) {
+                configuration.isEnabled = true
+                configuration.idleInterval = seconds
+                configuration.enablesAutoDimming = false
+            }
+            #endif
+            startMonitoring(configuration: configuration)
         }
     }
 
@@ -87,16 +122,9 @@ final class ScreenSaverManager: NSObject {
         }
     }
 
-    /// Resets the idle timer on user touches, forwarded from `ActivityTrackingApplication`.
-    func noteUserActivity() {
-        guard configuration.isEnabled else { return }
-
-        if overlayWindow != nil {
-            dismissSaverIfNeeded()
-            resetIdleTimer()
-            lastActivity = Date()
-            return
-        }
+    /// Restarts the idle time. Touches on the saver itself wake it instead, see `showSaver()`.
+    @objc func noteUserActivity() {
+        guard configuration.isEnabled, overlayWindow == nil else { return }
 
         // Throttle: continuous gestures fire many touches per second.
         if let last = lastActivity, Date().timeIntervalSince(last) < 1.0 {
@@ -108,15 +136,15 @@ final class ScreenSaverManager: NSObject {
 
     private func resetIdleTimer() {
         idleTimer?.invalidate()
+        guard !isDisabledByCommand else { return }
 
         idleTimer = Timer.scheduledTimer(
             withTimeInterval: configuration.idleInterval,
             repeats: false
         ) { [weak self] _ in
-            guard let self else { return }
-
-            Task { @MainActor in
-                self.showSaver()
+            // Not in a task, which could still show the saver after the timer is invalidated.
+            MainActor.assumeIsolated {
+                self?.showSaver()
             }
         }
     }
@@ -138,6 +166,9 @@ final class ScreenSaverManager: NSObject {
         }
         overlay.windowLevel = .alert + 1 // ensure above status bar
         overlay.backgroundColor = .clear
+        overlay.addGestureRecognizer(TouchActivityRecognizer {
+            NotificationCenter.default.post(name: .wakeScreenSaver, object: nil)
+        })
 
         let hostVC = ScreenSaverHostingViewController()
         hostVC.view.backgroundColor = .clear
@@ -172,7 +203,8 @@ final class ScreenSaverManager: NSObject {
     }
 
     private func dismissSaverIfNeeded() {
-        guard overlayWindow != nil else { return }
+        // Released before the fade, so that a new saver can be shown during it.
+        guard let overlay = overlayWindow.take() else { return }
         Logger.screenSaver.debug("Dismissing screen saver")
         if configuration.enablesAutoDimming {
             if configuration.restoresBrightness {
@@ -182,13 +214,10 @@ final class ScreenSaverManager: NSObject {
                 screen?.brightness = target
             }
         }
-        // Animate dismissal for the overlay window
         UIView.animate(withDuration: 0.2) {
-            self.overlayWindow?.alpha = 0
+            overlay.alpha = 0
         } completion: { _ in
-            // Clean up overlay window
-            self.overlayWindow?.isHidden = true
-            self.overlayWindow = nil
+            overlay.isHidden = true
         }
     }
 
@@ -213,10 +242,15 @@ final class ScreenSaverManager: NSObject {
         showSaver()
     }
 
+    @objc private func windowDidBecomeVisible(_ notification: Notification) {
+        guard let window = notification.object as? UIWindow else { return }
+        trackTouches(in: window)
+    }
+
     @objc private func handleDisableNotification() {
         Logger.screenSaver.debug("Received disable screen saver notification")
-        idleTimer?.invalidate()
-        dismissSaverIfNeeded()
+        isDisabledByCommand = true
+        suspend()
     }
 
     @objc private func handleWakeNotification() {
@@ -227,7 +261,7 @@ final class ScreenSaverManager: NSObject {
 
     @objc private func handleActivateNotification() {
         Logger.screenSaver.debug("Received activate screen saver notification")
-        dismissSaverIfNeeded()
+        isDisabledByCommand = false
         showSaver()
     }
 }

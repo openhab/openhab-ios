@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -91,10 +91,10 @@ public func openHABSFSymbol(for iconName: String, isOn: Bool) -> SFSymbol {
         isOn ? .sunMaxFill : .sunMax
     case "sun_clouds":
         isOn ? .cloudSunFill : .cloudSun
-//    case "temperature":
-//        .thermometerMedium // no fill
-//    case "wind":
-//        .wind // no fill
+    case "temperature":
+        .thermometerMedium // no fill
+    case "wind":
+        .wind // no fill
     // ── Properties ───────────────────────────────────────────────────────────
     case "carbondioxide":
         isOn ? .smokeFill : .smoke

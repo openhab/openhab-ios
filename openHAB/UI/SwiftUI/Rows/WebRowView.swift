@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -81,6 +81,8 @@ enum WebRowViewConfigurationFactory {
         // give independent cookie and HTTP-cache storage for widget pages, preventing a widget
         // from serving stale or mismatched assets to MainUI.
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: widgetStoreID(for: homeId))
+        WebTypingActivity.addHandler(to: configuration.userContentController)
+        WebTypingActivity.addScript(to: configuration.userContentController)
         return configuration
     }
 

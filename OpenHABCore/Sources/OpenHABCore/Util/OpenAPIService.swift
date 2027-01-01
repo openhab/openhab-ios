@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -462,6 +462,20 @@ public extension OpenAPIService {
         let result = try await client.pollDataForSitemap(path: path, query: query, headers: headers)
             .ok.body.json
         return OpenHABSitemap(result)
+    }
+
+    /// Poll a whole sitemap, including the widgets of linked pages.
+    /// - Parameters:
+    ///   - sitemapname: name of sitemap
+    ///   - longPolling: set to true for long-polling
+    func pollDataForSitemap(sitemapname: String, longPolling: Bool = false) async throws -> OpenHABSitemap? {
+        var headers = Operations.pollDataForSitemap.Input.Headers()
+        if longPolling {
+            Logger.openAPIService.info("Setting header X-Atmosphere-Transport to long-polling")
+            headers.X_hyphen_Atmosphere_hyphen_Transport = "long-polling"
+        }
+        let path = Operations.pollDataForSitemap.Input.Path(sitemapname: sitemapname)
+        return try await pollDataForSitemap(path: path, headers: headers)
     }
 }
 
