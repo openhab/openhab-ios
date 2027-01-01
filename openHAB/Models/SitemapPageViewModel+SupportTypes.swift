@@ -60,6 +60,7 @@ enum CommandSendOrigin: String {
 enum PageUpdateOrigin: String {
     case initialPoll
     case longPolling
+    case commandRefresh
 }
 
 struct QueuedCommand {

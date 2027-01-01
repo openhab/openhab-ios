@@ -40,9 +40,45 @@ struct SliderOverrideSyncTests {
         #expect(cleared == 0)
         #expect(viewModel.sliderOverrideValue(for: itemName) == 86)
     }
+
+    /// The rows are rebuilt in the background. Clearing the override before that is done shows
+    /// the old server value in between, so the thumb jumps back.
+    @Test
+    func keepsShowingTheSentValueUntilTheRowHasTheServerValue() async throws {
+        let itemName = "test_LEDLight_Brightness"
+        let widget = makeSliderWidget(widgetID: "00", itemName: itemName, itemState: "20", step: 1.0)
+        let viewModel = SitemapPageViewModel(pageUrl: "", title: "Preview", pageId: "", widgets: [widget])
+        try await waitUntil { sliderInput(in: viewModel)?.serverValue == 20 }
+        viewModel.setSliderOverrideValue(57, for: itemName)
+
+        let item = makeSliderWidget(widgetID: "00", itemName: itemName, itemState: "57", step: 1.0).item
+        viewModel.applySseWidgetEvent(OpenHABSitemapWidgetEvent(widgetId: "00", visibility: true, state: "57", enrichedItem: item))
+
+        #expect(sliderInput(in: viewModel)?.serverValue == 20, "The row is not rebuilt yet")
+        #expect(viewModel.sliderOverrideValue(for: itemName) == 57)
+        try await waitUntil { viewModel.sliderOverrideValue(for: itemName) == nil }
+        #expect(sliderInput(in: viewModel)?.serverValue == 57)
+    }
 }
 
-private extension SliderOverrideSyncTests {
+extension SliderOverrideSyncTests {
+    func sliderInput(in viewModel: SitemapPageViewModel) -> SliderRowInput? {
+        viewModel.rowInputs.lazy.compactMap { rowInput in
+            if case let .slider(_, input) = rowInput {
+                input
+            } else {
+                nil
+            }
+        }.first
+    }
+
+    func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0 ..< 200 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+
     func makeSliderWidget(widgetID: String, itemName: String, itemState: String, step: Double) -> OpenHABWidget {
         let widget = OpenHABWidget()
         widget.widgetId = widgetID
