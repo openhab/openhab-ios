@@ -14,61 +14,12 @@ import Observation
 import OpenHABCore
 import os.log
 
-#if DEBUG
-/// The `UITestServer` launch environment: `{"version":"5.0.0","endpoints":["items"],"pages":[{"uid":"kitchen","label":"Kitchen","visibleTo":["role:user"]}]}`.
-struct UITestServerFixture: Decodable {
-    struct Page: Decodable {
-        let uid: String
-        let label: String
-        let icon: String?
-        let visibleTo: [String]?
-    }
-
-    struct Sitemap: Decodable {
-        let name: String
-        let label: String
-        let icon: String?
-    }
-
-    let version: String?
-    let endpoints: [String]
-    let pages: [Page]?
-    /// Sitemaps for the menu to list. The sitemap itself is still loaded from the active connection.
-    let sitemaps: [Sitemap]?
-    /// Whether the server refuses the sign-in: for the pages, sitemaps and tiles.
-    let refusesSignIn: Bool?
-
-    var menuSitemaps: [OpenHABSitemap] {
-        (sitemaps ?? []).map { OpenHABSitemap(name: $0.name, icon: $0.icon ?? "", label: $0.label, link: "", page: nil) }
-    }
-
-    var server: MainUIServer {
-        MainUIServer(version: version.flatMap { OpenHABVersion($0) }, endpoints: Set(endpoints))
-    }
-
-    var menuPages: [OpenHABUIPage] {
-        (pages ?? []).enumerated().map { index, page in
-            OpenHABUIPage(
-                uid: page.uid,
-                label: page.label,
-                icon: page.icon ?? "",
-                order: OpenHABUIPage.defaultOrder + index,
-                url: "/page/\(page.uid)",
-                visibleTo: page.visibleTo ?? []
-            )
-        }
-    }
-
-    init?(json: String) {
-        guard let fixture = try? JSONDecoder().decode(Self.self, from: Data(json.utf8)) else { return nil }
-        self = fixture
-    }
-}
-#endif
-
 /// Provides menu data (sitemaps, tiles, pages) for the navigation menu.
 /// Extracted from DrawerView for testability and reuse.
 /// `@Observable` so an open menu re-renders as soon as a fetch completes.
+///
+/// It loads from a `MenuDataSource`: by default the REST API of the active connection, or a
+/// source it was pinned to with `pin(_:)`.
 @MainActor
 @Observable
 class MenuDataService {
@@ -106,13 +57,15 @@ class MenuDataService {
 
     #endif
 
-    #if DEBUG
-    /// Set by `injectForUITest`: what the test put in is not replaced by what a server says.
-    private var isUITestInjected = false
+    /// Makes the source for a connection.
+    private let makeSource: @MainActor (ConnectionInfo) throws -> any MenuDataSource
+    /// Set by `pin(_:)`: the menu comes from this source, whatever the connection.
+    private var pinnedSource: (any MenuDataSource)?
 
-    #endif
-
-    init(networkTracker: NetworkTracker = .shared) {
+    /// - Parameter makeSource: Makes the source the menu of a connection is loaded from.
+    init(networkTracker: NetworkTracker = .shared,
+         makeSource: @escaping @MainActor (ConnectionInfo) throws -> any MenuDataSource = OpenAPIMenuDataSource.init(connection:)) {
+        self.makeSource = makeSource
         // Observe connection changes via NetworkTracker.stateStream() —
         // an AsyncStream that delivers one coherent NetworkState per change.
         // A new connection cancels the load of the one before it, so only the latest one is ever shown.
@@ -121,8 +74,8 @@ class MenuDataService {
                 guard let self else { break }
                 // New connection: fetch without wiping first so the menu stays
                 // populated until fresh data arrives.
-                if let connection = connectionToFetch(for: state) {
-                    load(from: connection)
+                if let connection = connectionToFetch(for: state), let source = source(for: connection) {
+                    load(from: source)
                 }
             }
         }
@@ -149,18 +102,29 @@ class MenuDataService {
         return result
     }
 
-    #if DEBUG
-
-    /// Stands in for what the server returns, so UI tests need no server.
-    func injectForUITest(server: MainUIServer, pages: [OpenHABUIPage], sitemaps: [OpenHABSitemap] = [], signInRefused: Set<Part> = []) {
-        isUITestInjected = true
-        self.server = server
-        uiPages = pages
-        self.sitemaps = sitemaps
-        signInRefusedParts = signInRefused
+    /// Loads the menu from `source` and keeps to it: every later load asks it, whatever the
+    /// connection is and also without one. For a menu that does not come from the server of the
+    /// connection, as in a UI test.
+    func pin(_ source: any MenuDataSource) {
+        pinnedSource = source
+        load(from: source)
     }
 
-    #endif
+    /// The source to load from: the pinned one, or the one of `connection`. Nil without either,
+    /// and when the source of the connection cannot be made.
+    private func source(for connection: ConnectionInfo?) -> (any MenuDataSource)? {
+        if let pinnedSource {
+            return pinnedSource
+        }
+        guard let connection else { return nil }
+        do {
+            return try makeSource(connection)
+        } catch {
+            Logger.drawerView.error("Failed to initialize OpenAPIService: \(error.localizedDescription)")
+            // Retain existing snapshot on connection-level failure.
+            return nil
+        }
+    }
 
     /// Records `state` and returns the connection to fetch the menu from, or nil when there is
     /// nothing new: no connection, or the one already fetched for.
@@ -178,11 +142,6 @@ class MenuDataService {
 
     /// Stops the load in progress and clears all data immediately (use for user-initiated refresh or explicit resets).
     func clearAll() {
-        #if DEBUG
-        if isUITestInjected {
-            return
-        }
-        #endif
         cancelLoad()
         sitemaps = []
         uiTiles = []
@@ -196,16 +155,15 @@ class MenuDataService {
     /// re-evaluates asynchronously). The `init()` Combine subscription fires once the
     /// tracker reconnects to the new home and handles all fetching from there.
     func clearForHomeSwitch() {
-        #if DEBUG
-        if isUITestInjected {
-            return
-        }
-        #endif
         clearAll()
         server = nil
         isConnected = false
         // The new home may share the old one's server; its menu still has to be fetched.
         streamFetchedConnection = nil
+        // A pinned source does not wait for a connection.
+        if let pinnedSource {
+            load(from: pinnedSource)
+        }
     }
 
     /// Returns the display label for a tile or page URL, or an empty string if not found.
@@ -223,9 +181,9 @@ class MenuDataService {
     /// saved preferences). Without a connection it keeps what it has, as on connection loss:
     /// nothing would fill an emptied menu until the next connection change.
     func clearAndReload(networkTracker: MainActorNetworkTracker = .shared) {
-        guard let connection = networkTracker.activeConnection else { return }
+        guard let source = source(for: networkTracker.activeConnection) else { return }
         clearAll()
-        load(from: connection)
+        load(from: source)
     }
 
     /// Re-fetches all menu data from the currently active connection without clearing,
@@ -236,8 +194,8 @@ class MenuDataService {
         #if DEBUG
         reloadCount += 1
         #endif
-        guard let connection = networkTracker.activeConnection else { return }
-        load(from: connection)
+        guard let source = source(for: networkTracker.activeConnection) else { return }
+        load(from: source)
         for task in Array(loadTasks.values) {
             await task.value
         }
@@ -249,31 +207,17 @@ class MenuDataService {
     }
 
     /// Starts loading every part of the menu, each in a task of its own, and cancels the loads before.
-    private func load(from connection: ConnectionInfo) {
-        #if DEBUG
-        if isUITestInjected {
-            return
-        }
-        #endif
-        let service: OpenAPIService
-        do {
-            service = try OpenAPIService(connectionConfiguration: connection.configuration)
-        } catch {
-            Logger.drawerView.error("Failed to initialize OpenAPIService: \(error.localizedDescription)")
-            // Retain existing snapshot on connection-level failure.
-            return
-        }
-        let rootUrl = connection.configuration.url
-        // What `GET /rest/` says about the server: its version and endpoints, which decide what
+    private func load(from source: any MenuDataSource) {
+        // What the server says about itself: its version and endpoints, which decide what
         // the Main UI entries of the menu offer (chat, administration, sign-in).
-        start(.server, fetch: { try await MainUIServer(service.getRoot()) }, apply: { self.server = $0 })
+        start(.server, fetch: source.fetchServer) { self.server = $0 }
         start(
             .sitemaps,
-            fetch: { try await Self.filterAndSortSitemaps(service.openHABSitemaps()) },
+            fetch: { try await Self.filterAndSortSitemaps(source.fetchSitemaps()) },
             apply: { self.sitemaps = $0 }
         )
-        start(.tiles, fetch: { try await service.getUITiles() }, apply: { self.uiTiles = $0 })
-        start(.pages, fetch: { try await service.getUIPages(rootUrl: rootUrl) }, apply: { self.uiPages = $0 })
+        start(.tiles, fetch: source.fetchTiles) { self.uiTiles = $0 }
+        start(.pages, fetch: source.fetchPages) { self.uiPages = $0 }
     }
 
     /// Whether the server refused the sign-in when last asked for `part`.
@@ -289,8 +233,8 @@ class MenuDataService {
     /// A refused sign-in empties `part`: the server no longer shows it to this user, so the menu
     /// must not either, and says so in its place. Any other failure leaves what the menu has.
     ///
-    /// Only the load of the active connection gets here: `load(from:)` is only called with it,
-    /// and a change of connection cancels the load before, which then never reaches the menu.
+    /// Only the load of the current source gets here: a change of connection cancels the load
+    /// before, which then never reaches the menu.
     func failed(_ part: Part, with error: any Error) {
         guard case OpenAPIServiceError.unAuthorized = error else {
             signInRefusedParts.remove(part)

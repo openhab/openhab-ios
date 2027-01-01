@@ -12,6 +12,7 @@ Prefer the Xcode MCP tools (`BuildProject`, `RunSomeTests`, `RunAllTests`, `RunP
 - Test all: `RunAllTests`. Single test or suite: `RunSomeTests` with the target name and test identifier, e.g. `MainUILoginTests` or `ToolbarMenuUITests/testTapOutsideClosesTheMenu()`
 - Run the app: `RunProject` (with `attachDebugger: true` to use `InvokeDebuggerCommand`)
 - Never search for, create, or download simulators or runtimes. Use one of the destinations `XcodeListRunDestinations` lists. If none is usable, stop and report
+- `RunSomeTests` and `RunAllTests` sometimes answer "The result bundle could not be opened as it is incomplete". The tests ran all the same: the tool reads the bundle before Xcode has finished writing it. Do not run them again and do not fall back to `xcodebuild`. Wait a few seconds, then read the newest bundle: `xcrun xcresulttool get test-results summary --path "$(ls -dt ~/Library/Developer/Xcode/DerivedData/openHAB-*/Logs/Test/*.xcresult | head -1)"` (`tests` in place of `summary` lists every test). The bundle is finished once it contains `Info.plist`
 - `DeviceInteractionInstallAndRun` and `XcodeSwitchScheme` can rewrite the launcher keys of `openHAB.xcscheme`. Run `git checkout -- openHAB.xcodeproj/xcshareddata/xcschemes/openHAB.xcscheme` before committing
 
 ### Command line (only if the Xcode MCP is not available)
