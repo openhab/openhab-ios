@@ -15,11 +15,14 @@ import os
 import Testing
 
 private actor Messages {
+    private(set) var connections = 0
     private(set) var disconnections = 0
 
     func append(_ message: StreamOutput<SitemapEventMessage>) {
-        if case .disconnected = message {
-            disconnections += 1
+        switch message {
+        case .connected: connections += 1
+        case .disconnected: disconnections += 1
+        case .event: break
         }
     }
 }
@@ -43,6 +46,12 @@ private actor WaitingEventsService: OpenAPIServiceProtocol {
     struct Unused: Error {}
 
     private(set) var requests = 0
+    private let connectsSilently: Bool
+
+    /// - Parameter connectsSilently: Connects at once and then never sends an event.
+    init(connectsSilently: Bool = false) {
+        self.connectsSilently = connectsSilently
+    }
 
     func openHABcreateSubscription() -> String? {
         "subscription"
@@ -51,6 +60,9 @@ private actor WaitingEventsService: OpenAPIServiceProtocol {
     func openHABSitemapWidgetEvents(subscriptionid: String, sitemap: String, pageId: String)
         async throws -> any AsyncSequence<SitemapEventMessage, any Error> & Sendable {
         requests += 1
+        if connectsSilently {
+            return AsyncThrowingStream<SitemapEventMessage, any Error> { _ in }
+        }
         try? await Task.sleep(for: .seconds(60))
         throw URLError(.badServerResponse)
     }
@@ -190,6 +202,32 @@ struct SitemapEventStreamTests {
         try await waitUntil { await service.requests == 2 }
 
         #expect(servers.urls == ["http://local", "http://remote"])
+    }
+
+    /// The consumer reloads its page on the connection after a disconnection, which brings back
+    /// the changes that a dead connection lost.
+    @Test("Reconnecting a silent stream reports the disconnection")
+    func silentStreamReconnects() async throws {
+        let service = WaitingEventsService(connectsSilently: true)
+        let stream = SitemapEventStream(idleTimeout: .milliseconds(100)) { _ in service }
+        await stream.updateConnection(connection("http://local"))
+        let messages = Messages()
+        let consumer = Task {
+            for await message in await stream.stream(sitemap: "home", pageId: "home") {
+                await messages.append(message)
+            }
+        }
+        defer { consumer.cancel() }
+
+        try await waitUntil { await messages.connections >= 2 }
+
+        #expect(await messages.disconnections >= 1)
+    }
+
+    /// The server's only regular event is ALIVE, every 2 minutes.
+    @Test("A quiet stream outlasts more than one missed ALIVE event")
+    func idleTimeoutFitsServer() {
+        #expect(SitemapEventStream.defaultIdleTimeout > .seconds(2 * 120))
     }
 
     private func connection(_ url: String, home: UUID? = nil) -> ConnectionInfo {

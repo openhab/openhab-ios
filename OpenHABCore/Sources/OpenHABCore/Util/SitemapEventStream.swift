@@ -36,6 +36,10 @@ public actor SitemapEventStream {
         }
     }
 
+    /// How long the stream may stay silent before it counts as dead. The server's only regular
+    /// event is ALIVE, sent every 2 minutes, so this allows for one that gets lost.
+    static let defaultIdleTimeout: Duration = .seconds(300)
+
     private var continuations = [UUID: AsyncStream<StreamOutput<SitemapEventMessage>>.Continuation]()
     private var listenTask: Task<Void, Never>?
     private var networkMonitoringTask: Task<Void, Never>?
@@ -44,7 +48,8 @@ public actor SitemapEventStream {
     private var currentHomeId: UUID?
     private var currentTarget: Target?
     private var isStopped = false
-    private var lastEventTime = Date.now
+    private var lastEventTime = ContinuousClock.now
+    private let idleTimeout: Duration
     private let makeService: @Sendable (ConnectionConfiguration) throws -> any OpenAPIServiceProtocol
 
     /// Whether an SSE connection is running or being set up.
@@ -59,6 +64,12 @@ public actor SitemapEventStream {
     public init(makeService: @escaping @Sendable (ConnectionConfiguration) throws -> any OpenAPIServiceProtocol = {
         try OpenAPIService(connectionConfiguration: $0, serviceConfiguration: .sse)
     }) {
+        self.init(idleTimeout: Self.defaultIdleTimeout, makeService: makeService)
+    }
+
+    init(idleTimeout: Duration,
+         makeService: @escaping @Sendable (ConnectionConfiguration) throws -> any OpenAPIServiceProtocol) {
+        self.idleTimeout = idleTimeout
         self.makeService = makeService
     }
 
@@ -196,9 +207,9 @@ public actor SitemapEventStream {
                 backoff = 1 // Reset backoff on successful connection
                 lastEventTime = .now
 
-                let watchdog = Task { [weak self] in
+                let watchdog = Task { [weak self, idleTimeout] in
                     while !Task.isCancelled {
-                        try? await Task.sleep(for: .seconds(10))
+                        try? await Task.sleep(for: idleTimeout / 10)
                         guard !Task.isCancelled else { return }
                         guard let self else { return }
                         await checkAliveWatchdog()
@@ -228,12 +239,14 @@ public actor SitemapEventStream {
         }
     }
 
-    /// Restarts the SSE connection if no events have been received for 30 seconds.
-    /// The server sends ALIVE events every ~10 seconds, so 30 seconds without any
-    /// event indicates a silently dead connection (e.g. after a server restart).
+    /// Restarts a connection that has been silent for `idleTimeout`, e.g. after a server restart.
+    /// Reports it as disconnected, so the consumer reloads the page: changes since the connection
+    /// died are not sent again.
     private func checkAliveWatchdog() {
-        guard Date.now.timeIntervalSince(lastEventTime) > 30 else { return }
-        Logger.restAPI.warning("Sitemap SSE watchdog: no events for 30s, reconnecting")
+        guard ContinuousClock.now - lastEventTime > idleTimeout else { return }
+        let timeout = idleTimeout.formatted()
+        Logger.restAPI.warning("Sitemap SSE watchdog: no events for \(timeout, privacy: .public), reconnecting")
+        broadcast(.disconnected(nil))
         restartListeningIfPossible()
     }
 
