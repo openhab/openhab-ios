@@ -50,6 +50,28 @@ final class CommandConfirmationUITests: XCTestCase {
         waitForSent("switch=ON")
     }
 
+    func testEarlierCommandLeavesTheSwitchAloneDuringAQuestion() {
+        app.terminate()
+        app.launchEnvironment["UITestSwitchSucceedsDuringQuestion"] = "3"
+        app.launch()
+        let toggle = app.switches.firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        tapSwitch(toggle)
+        answer("switch", with: "Confirm")
+        waitForSent("switch=ON")
+        tapSwitch(toggle)
+        answer("switch", with: "Cancel")
+        waitUntil("the switch is off again") { toggle.value as? String == "0" }
+
+        tapSwitch(toggle)
+        XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+        // The confirmed command succeeds now, and the switch drops a sent value 2 s after that.
+        let wentBack = expectation(for: NSPredicate { _, _ in toggle.value as? String == "0" }, evaluatedWith: nil)
+        wentBack.isInverted = true
+        wait(for: [wentBack], timeout: 5)
+        answer("switch", with: "Cancel")
+    }
+
     func testSetpointAsks() {
         let plus = app.buttons.matching(NSPredicate(format: "identifier == 'plus.circle' OR label == 'Add'")).firstMatch
         plus.tap()
@@ -63,15 +85,90 @@ final class CommandConfirmationUITests: XCTestCase {
     func testSliderAsksOnceOnReleaseAndGoesBack() {
         let slider = app.sliders.firstMatch
         let before = slider.normalizedSliderPosition
-        slider.adjust(toNormalizedSliderPosition: 0.7)
+        drag(slider, to: 0.7)
         XCTAssertEqual(sent, "none", "Nothing may be sent while the thumb moves")
+        XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+        let movedValue = (slider.value as? String ?? "").replacing("%", with: "")
+        XCTAssertNotEqual(movedValue, "20", "The thumb must stay where it was moved")
+        XCTAssertTrue(app.staticTexts[movedValue].waitForExistence(timeout: 2), "The text must show the thumb's value during the question")
         answer("slider", with: "Cancel")
         waitUntil("the slider is back") { abs(slider.normalizedSliderPosition - before) < 0.05 }
+        XCTAssertTrue(app.staticTexts["20 %"].waitForExistence(timeout: 2))
         XCTAssertEqual(sent, "none")
 
-        slider.adjust(toNormalizedSliderPosition: 0.7)
+        drag(slider, to: 0.7)
+        XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+        let askedValue = (slider.value as? String ?? "").replacing("%", with: "")
         answer("slider", with: "Confirm")
-        waitUntil("the slider command is sent") { self.sent.hasPrefix("slider=") }
+        waitForSent("slider=\(askedValue)")
+    }
+
+    func testCancelledColorTemperatureGoesBack() {
+        func shown() -> Int {
+            // "4,000K": the text has a thousands separator.
+            let text = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9,]+K'")).firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 2), app.debugDescription)
+            return Int(text.label.filter(\.isNumber)) ?? 0
+        }
+        func dragThumb(from kelvin: Int, by offset: CGFloat) {
+            // The track lies between the two indicators below the text. The thumb is no element.
+            let warm = app.images.matching(NSPredicate(format: "identifier == 'sun.min.fill'")).firstMatch.frame
+            let cool = app.images.matching(NSPredicate(format: "identifier == 'snowflake'")).firstMatch.frame
+            let fraction = CGFloat(kelvin - 2000) / 4500
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: warm.maxX + 8 + (cool.minX - warm.maxX - 16) * fraction,
+                dy: warm.midY
+            ))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: offset, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+
+        XCTAssertEqual(shown(), 4000)
+        dragThumb(from: 4000, by: 80)
+        XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(shown(), 4000)
+        answer("temperature", with: "Cancel")
+        waitUntil("the server's value is back, got \(shown())") { shown() == 4000 }
+        XCTAssertEqual(sent, "none")
+
+        dragThumb(from: 4000, by: 80)
+        answer("temperature", with: "Confirm")
+        let confirmed = shown()
+        waitForSent("temperature=\(confirmed)")
+
+        // The server has not reported the confirmed value, but it is the one before this drag.
+        dragThumb(from: confirmed, by: -80)
+        XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+        XCTAssertNotEqual(shown(), confirmed)
+        answer("temperature", with: "Cancel")
+        waitUntil("the confirmed value is back") { shown() == confirmed }
+    }
+
+    func testConfirmedSelectionStaysVisible() {
+        func selected(_ label: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        }
+        func assertChoiceStaysDuringQuestion() {
+            XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+            XCTAssertTrue(selected("Scene B").waitForExistence(timeout: 2), "The row must show the choice during the question")
+            // Longer than the 1.5 s after which a row drops a sent value.
+            XCTAssertFalse(selected("Scene A").waitForExistence(timeout: 2.5), "The old value must not come back during the question")
+        }
+
+        selected("Scene A").tap()
+        XCTAssertTrue(app.buttons["Scene B"].waitForExistence(timeout: 4))
+        app.buttons["Scene B"].tap()
+        assertChoiceStaysDuringQuestion()
+        answer("selection", with: "Cancel")
+        XCTAssertTrue(selected("Scene A").waitForExistence(timeout: 4))
+        XCTAssertEqual(sent, "none")
+
+        selected("Scene A").tap()
+        XCTAssertTrue(app.buttons["Scene B"].waitForExistence(timeout: 4))
+        app.buttons["Scene B"].tap()
+        assertChoiceStaysDuringQuestion()
+        answer("selection", with: "Confirm")
+        waitForSent("selection=B")
+        XCTAssertTrue(selected("Scene B").waitForExistence(timeout: 4))
     }
 
     func testColorWheelOpensOnlyAfterConfirming() {
@@ -138,9 +235,11 @@ final class CommandConfirmationUITests: XCTestCase {
 
     // MARK: - Helpers
 
+    /// Holds a little longer than `tap()`, whose 0.05 s touch the switch can miss while the
+    /// simulator is still busy after the first launch.
     private func tapSwitch(_ toggle: XCUIElement) {
         let inner = toggle.switches.firstMatch
-        (inner.exists ? inner : toggle).tap()
+        (inner.exists ? inner : toggle).press(forDuration: 0.2)
     }
 
     private func answer(_ widget: String, with button: String) {
@@ -149,6 +248,14 @@ final class CommandConfirmationUITests: XCTestCase {
         XCTAssertTrue(alert.staticTexts["Really change \(widget)?"].exists)
         alert.buttons[button].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 4))
+    }
+
+    /// Slower than `adjust(toNormalizedSliderPosition:)`, whose flick can end before the slider
+    /// reports a change.
+    private func drag(_ slider: XCUIElement, to position: CGFloat) {
+        let start = slider.coordinate(withNormalizedOffset: CGVector(dx: slider.normalizedSliderPosition, dy: 0.5))
+        let end = slider.coordinate(withNormalizedOffset: CGVector(dx: position, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
     }
 
     private func waitForSent(_ commands: String) {

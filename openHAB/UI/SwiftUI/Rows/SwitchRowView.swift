@@ -33,6 +33,9 @@ private struct SwitchRowContent: View {
     let confirmer: CommandConfirmer
     let onSendCommand: (String) -> Void
     @State private var localIsOn: Bool?
+    /// Whether the user is asked to confirm `localIsOn`. Nothing about an earlier command may
+    /// clear it then.
+    @State private var isInQuestion = false
     @State private var revertTask: Task<Void, Never>?
 
     private let logger = Logger(subsystem: "org.openhab", category: "WidgetSwitchView")
@@ -65,10 +68,17 @@ private struct SwitchRowContent: View {
                     // not a fixed tap-time timer. Cancel any prior revert from an earlier command.
                     revertTask?.cancel()
                     revertTask = nil
+                    isInQuestion = true
                     confirmer.run(
                         confirming: displayState.commandConfirmMessage,
-                        onCancel: { localIsOn = nil },
-                        action: { onSendCommand(newState) }
+                        onCancel: {
+                            isInQuestion = false
+                            localIsOn = nil
+                        },
+                        action: {
+                            isInQuestion = false
+                            onSendCommand(newState)
+                        }
                     )
                 }
             ))
@@ -78,12 +88,14 @@ private struct SwitchRowContent: View {
         }
         .contentShape(Rectangle())
         .onChange(of: displayState.effectiveState) {
+            guard !isInQuestion else { return }
             // Server confirmed the new state — clear optimistic override.
             revertTask?.cancel()
             revertTask = nil
             localIsOn = nil
         }
         .onChange(of: interactionState) { _, newState in
+            guard !isInQuestion else { return }
             switch newState {
             case .idle:
                 // HTTP command completed. Wait a short window for SSE/long-poll to arrive

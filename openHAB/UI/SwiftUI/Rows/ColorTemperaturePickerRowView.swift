@@ -171,7 +171,9 @@ private struct ColorTemperaturePickerRowContent: View {
     @State private var selectedTemperature: Double = 2700 // Default warm white
     @State private var isDraggingSlider = false
     @State private var suppressNextServerSync = false
-    @State private var cancelCount = 0
+    /// What a cancelled confirmation goes back to. The server's state is no substitute: it may
+    /// lag behind the last value sent, or not be a temperature at all.
+    @State private var temperatureBeforeDrag: Double = 2700
 
     private let logger = Logger(subsystem: "org.openhab", category: "ColorTemperaturePickerRowView")
 
@@ -238,11 +240,14 @@ private struct ColorTemperaturePickerRowContent: View {
                             onEditingChanged: {
                                 confirmer.run(
                                     confirming: displayState.commandConfirmMessage,
-                                    onCancel: { cancelCount += 1 },
+                                    onCancel: { selectedTemperature = temperatureBeforeDrag },
                                     action: { sendTemperatureCommand() }
                                 )
                             },
                             onDragStateChanged: { isDragging in
+                                if isDragging {
+                                    temperatureBeforeDrag = selectedTemperature
+                                }
                                 isDraggingSlider = isDragging
                             }
                         )
@@ -261,16 +266,17 @@ private struct ColorTemperaturePickerRowContent: View {
             selectedTemperature = loadCurrentTemperature(state: displayState.effectiveState)
         }
         .onChange(of: displayState.effectiveState) { _, newState in
-            guard !isDraggingSlider else { return }
+            let serverTemperature = loadCurrentTemperature(state: newState)
+            guard !isDraggingSlider else {
+                temperatureBeforeDrag = serverTemperature
+                return
+            }
             if suppressNextServerSync {
                 suppressNextServerSync = false
                 return
             }
-            selectedTemperature = loadCurrentTemperature(state: newState)
-        }
-        .onChange(of: cancelCount) {
-            // Read here instead of when the drag ended: the server state may have changed since.
-            selectedTemperature = loadCurrentTemperature(state: displayState.effectiveState)
+            selectedTemperature = serverTemperature
+            temperatureBeforeDrag = serverTemperature
         }
         .onDisappear {
             onCancelPending(input.colorTemperatureCommandKey)

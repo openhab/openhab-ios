@@ -46,6 +46,9 @@ private func makeSliderRowContent(_ config: SliderRowConfig) -> SliderRowContent
             let displayState = config.input.displayState
             // Nothing to ask about when the thumb is back where it started.
             guard !displayState.needsConfirmation || value != config.overrideValue ?? config.input.serverValue else { return }
+            // The slider can report another release after the finger is gone. The open question is
+            // about the first one, so the thumb has to stay there.
+            guard !displayState.needsConfirmation || !config.viewModel.commandConfirmer.isPresented else { return }
             // Publishing an override on a live update refreshes this row while the
             // finger is still down, and the slider then stops tracking.
             if phase == .release {
@@ -280,8 +283,9 @@ private struct SliderRowContent: View {
 
             Spacer()
 
-            // Show local value while dragging, otherwise use the server label value.
-            Text(coordinator.isDragging ? currentValueText : (state.displayState.labelValue ?? currentValueText))
+            // Show the thumb's value while it is ahead of the server: during a drag, and after it
+            // until the user answers a confirmation and the server catches up.
+            Text(coordinator.isDragging || overrideValue != nil ? currentValueText : (state.displayState.labelValue ?? currentValueText))
                 .ohTextToken(.rowValueCallout)
                 .monospacedDigit()
                 .foregroundStyle(state.valueColor.isEmpty ? Color(.secondaryLabel) : Color(fromString: state.valueColor))

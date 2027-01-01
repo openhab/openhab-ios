@@ -60,13 +60,17 @@ struct CommandConfirmerTests {
     }
 
     @Test
-    func newRequestCancelsTheUnansweredOne() {
+    func openQuestionStaysWhenAnotherArrives() throws {
         let confirmer = CommandConfirmer()
         var events: [String] = []
-        confirmer.run(confirming: "First?", onCancel: { events.append("cancel first") }, action: {})
-        confirmer.run(confirming: "Second?") {}
-        #expect(events == ["cancel first"])
-        #expect(confirmer.request?.message == "Second?")
+        confirmer.run(confirming: "First?", onCancel: { events.append("cancel first") }, action: { events.append("first") })
+        confirmer.run(confirming: "Second?", onCancel: { events.append("cancel second") }, action: { events.append("second") })
+        #expect(events == ["cancel second"])
+
+        let request = try #require(confirmer.request)
+        #expect(request.message == "First?")
+        confirmer.confirm(request)
+        #expect(events == ["cancel second", "first"])
     }
 
     @Test

@@ -52,8 +52,12 @@ public final class CommandConfirmer {
             action()
             return
         }
-        // Only one alert can be shown, so an unanswered request counts as cancelled.
-        request?.onCancel()
+        // The alert blocks the page and keeps the request it was opened with, so an open question
+        // stays and a new one, which can only come from a late callback, counts as cancelled.
+        guard request == nil else {
+            onCancel()
+            return
+        }
         request = Request(message: message, onConfirm: action, onCancel: onCancel)
     }
 

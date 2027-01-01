@@ -24,6 +24,9 @@ private struct SelectionRowContent: View {
 
     private let logger = Logger(subsystem: "org.openhab", category: "SelectionRowView")
 
+    /// The choice while the user is asked to confirm it. Kept apart from the optimistic value, which
+    /// a server update or the timer of an earlier command can clear while the question is open.
+    @State private var commandInQuestion: String?
     @State private var optimisticCommand: String?
     @State private var optimisticBaseState: String?
     @State private var optimisticWidgetId: String?
@@ -41,6 +44,7 @@ private struct SelectionRowContent: View {
             clearOptimisticSelection()
         }
         .onChange(of: input.widgetId) {
+            commandInQuestion = nil
             clearOptimisticSelection()
         }
         .onChange(of: widgetVersion) {
@@ -92,9 +96,15 @@ private struct SelectionRowContent: View {
                     let isSelected = displayedCommand == mapping.command
                     Button {
                         logger.info("Selection changed to: \(mapping.label)")
-                        confirmer.run(confirming: input.displayState.commandConfirmMessage) {
-                            select(mapping)
-                        }
+                        commandInQuestion = mapping.command
+                        confirmer.run(
+                            confirming: input.displayState.commandConfirmMessage,
+                            onCancel: { commandInQuestion = nil },
+                            action: {
+                                select(mapping)
+                                commandInQuestion = nil
+                            }
+                        )
                     } label: {
                         if isSelected {
                             Label(mapping.label, systemSymbol: .checkmark)
@@ -152,6 +162,9 @@ private struct SelectionRowContent: View {
     }
 
     private func effectiveCommand(displayState: WidgetDisplayState) -> String {
+        if let commandInQuestion {
+            return commandInQuestion
+        }
         if optimisticWidgetId == displayState.widgetId, let optimisticCommand {
             return optimisticCommand
         }

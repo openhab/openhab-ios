@@ -18,6 +18,7 @@ import SwiftUI
 /// commands, and the first line lists them.
 struct UITestCommandConfirmationView: View {
     @StateObject private var viewModel = SitemapPageViewModel(widgets: Self.makeWidgets())
+    @State private var questionCount = 0
 
     private var sentCommands: String {
         viewModel.queuedCommands
@@ -37,6 +38,11 @@ struct UITestCommandConfirmationView: View {
         .listStyle(.plain)
         .environmentObject(viewModel)
         .commandConfirmationAlert(viewModel.commandConfirmer)
+        .onChange(of: viewModel.commandConfirmer.request?.id) { _, id in
+            guard id != nil else { return }
+            questionCount += 1
+            finishSwitchCommandIfNeeded()
+        }
     }
 
     private static func makeWidgets() -> [OpenHABWidget] {
@@ -61,16 +67,32 @@ struct UITestCommandConfirmationView: View {
         let date = makeWidget("date", type: .input, itemType: "DateTime", state: "2026-03-10T12:00:00.000+0000")
         date.inputHint = .date
 
+        // With a value in its label, as servers send it.
+        let slider = makeWidget("slider", type: .slider, itemType: "Dimmer", state: "20")
+        slider.label = "slider [20 %]"
+
+        let temperature = makeWidget("temperature", type: .colortemperaturepicker, itemType: "Number", state: "4000")
+        temperature.minValue = 2000
+        temperature.maxValue = 6500
+
+        let selection = makeWidget("selection", type: .selection, itemType: "String", state: "A")
+        selection.mappings = [
+            OpenHABWidgetMapping(command: "A", label: "Scene A"),
+            OpenHABWidgetMapping(command: "B", label: "Scene B")
+        ]
+
         return [
             makeWidget("switch", type: .switchWidget, itemType: "Switch", state: "OFF"),
             makeWidget("setpoint", type: .setpoint, itemType: "Number", state: "20"),
-            makeWidget("slider", type: .slider, itemType: "Dimmer", state: "20"),
+            slider,
             makeWidget("color", type: .colorpicker, itemType: "Color", state: "120,100,100"),
             makeWidget("shutter", type: .switchWidget, itemType: "Rollershutter", state: "0"),
             makeWidget("text", type: .input, itemType: "String", state: "Hello"),
             date,
             segments,
             hold,
+            temperature,
+            selection,
             grid
         ]
     }
@@ -103,6 +125,15 @@ struct UITestCommandConfirmationView: View {
             options: nil
         )
         return widget
+    }
+
+    /// Lets the command to the switch succeed only once the question with the number in the
+    /// environment is open. Its state stays OFF, as if the server sent no update.
+    private func finishSwitchCommandIfNeeded() {
+        guard ProcessInfo.processInfo.environment["UITestSwitchSucceedsDuringQuestion"] == String(questionCount),
+              let version = viewModel.queuedCommands["switch"]?.version else { return }
+        viewModel.trackerStatus = .connected
+        viewModel.handleCommandSuccess(for: "switch", version: version)
     }
 }
 #endif
