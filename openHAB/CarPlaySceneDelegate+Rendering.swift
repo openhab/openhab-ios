@@ -1,4 +1,4 @@
-// Copyright (c) 2010-2026 Contributors to the openHAB project
+// Copyright (c) 2010-2027 Contributors to the openHAB project
 //
 // See the NOTICE file(s) distributed with this work for additional
 // information.
@@ -18,6 +18,14 @@ import SFSafeSymbols
 // MARK: - Template building
 
 extension CarPlaySceneDelegate {
+    static func sendCommand(_ command: String, to item: String, service: OpenAPIService) async {
+        do {
+            try await service.sendItemCommand(itemname: item, command: command)
+        } catch {
+            Logger.carPlay.error("CarPlay command \(item) = \(command) failed: \(error)")
+        }
+    }
+
     @MainActor
     func updateTemplate(page: OpenHABPage, service: OpenAPIService) {
         let candidates = page.widgets.filter(\.visibility)
@@ -752,14 +760,6 @@ extension CarPlaySceneDelegate {
     @MainActor
     func commandService(drawnWith service: OpenAPIService) -> OpenAPIService {
         currentService ?? service
-    }
-
-    static func sendCommand(_ command: String, to item: String, service: OpenAPIService) async {
-        do {
-            try await service.sendItemCommand(itemname: item, command: command)
-        } catch {
-            Logger.carPlay.error("CarPlay command \(item) = \(command) failed: \(error)")
-        }
     }
 }
 
