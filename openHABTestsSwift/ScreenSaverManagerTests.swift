@@ -69,6 +69,19 @@ struct ScreenSaverManagerTests {
         #expect(recognizers().count == 1)
     }
 
+    @Test("Touches are only watched while the saver is turned on")
+    func recognizerFollowsSetting() throws {
+        manager.startMonitoring(window: window, configuration: ScreenSaverConfiguration(isEnabled: false))
+        let recognizer = try #require(recognizers().first)
+        #expect(!recognizer.isEnabled)
+
+        manager.updateConfiguration(ScreenSaverConfiguration(idleInterval: 600, isEnabled: true))
+        #expect(recognizer.isEnabled)
+
+        manager.updateConfiguration(ScreenSaverConfiguration(isEnabled: false))
+        #expect(!recognizer.isEnabled)
+    }
+
     @Test("The main window is the rearmost normal one")
     func mainWindow() {
         let video = UIWindow()
