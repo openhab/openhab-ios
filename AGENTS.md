@@ -65,6 +65,9 @@ To replicate the MCP server setup, see **[.agents/docs/MCP_SETUP.md](.agents/doc
 - Always use git commit with -s (signed-off-by)
 - If using XcodeBuildMCP, use the installed XcodeBuildMCP skill before calling XcodeBuildMCP tools.
 
+## Pull request reviews
+- Review the entire PR, not just the latest commit.
+
 ## Agent configuration layout
 - `AGENTS.md` is the single source of instructions for all agents (Copilot, Codex, Cursor, Claude, ...). `CLAUDE.md` only imports it via `@AGENTS.md`; do not duplicate content there.
 - Shared skills live in `.agents/skills/` (installed with `npx skills`, pinned in `skills-lock.json`). `.claude/skills/` contains relative symlinks to them for Claude Code.
