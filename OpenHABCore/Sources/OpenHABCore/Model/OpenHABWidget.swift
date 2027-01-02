@@ -308,6 +308,52 @@ public extension [OpenHABWidget] {
 }
 
 public extension OpenHABWidget {
+    /// Takes over everything a newly fetched copy of this widget says, so that the views that
+    /// observe this instance stay in place. `sendCommand` is kept.
+    /// - Parameter existing: The widgets on screen by ID. They stay the children, so an event
+    ///   applied through the parent reaches them.
+    func update(from other: OpenHABWidget, keeping existing: [String: OpenHABWidget] = [:]) {
+        label = other.label
+        type = other.type
+        icon = other.icon
+        state = other.state
+        text = other.text
+        inputHint = other.inputHint
+        encoding = other.encoding
+        isLeaf = other.isLeaf
+        item = other.item
+        iconColor = other.iconColor
+        labelcolor = other.labelcolor
+        valuecolor = other.valuecolor
+        commandConfirmMessage = other.commandConfirmMessage
+        url = other.url
+        period = other.period
+        service = other.service
+        legend = other.legend
+        refresh = other.refresh
+        height = other.height
+        forceAsItem = other.forceAsItem
+        minValue = other.minValue
+        maxValue = other.maxValue
+        step = other.step
+        pattern = other.pattern
+        unit = other.unit
+        switchSupport = other.switchSupport
+        mappings = other.mappings
+        linkedPage = other.linkedPage
+        visibility = other.visibility
+        staticIcon = other.staticIcon
+        labelSource = other.labelSource
+        releaseOnly = other.releaseOnly
+        row = other.row
+        column = other.column
+        releaseCommand = other.releaseCommand
+        command = other.command
+        stateless = other.stateless
+        yAxisDecimalPattern = other.yAxisDecimalPattern
+        widgets = other.widgets.map { existing[$0.widgetId] ?? $0 }
+    }
+
     @discardableResult
     func apply(event: OpenHABSitemapWidgetEvent) -> SitemapWidgetEventApplicationResult {
         guard let eventWidgetId = event.widgetId else { return .notFound }

@@ -53,6 +53,8 @@ struct SelectionListView: View {
                             RoundedRectangle(cornerRadius: 8)
                                 .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
                         )
+                        // The empty part of the button reacts to taps too.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
@@ -106,18 +108,16 @@ struct SelectionRow: View {
     }
 
     var body: some View {
-        HStack {
+        NavigationLink(destination: LazyView(SelectionListView(
+            widget: widget,
+            mappings: mappings,
+            title: title,
+            selectedIndex: selectedIndexBinding
+        ))) {
             HStack {
                 WatchIconView(model: widget.iconRenderModel(), settings: settings)
                 WatchLabelText(text: title, labelColor: widget.labelcolor)
                 Spacer()
-            }
-            NavigationLink(destination: LazyView(SelectionListView(
-                widget: widget,
-                mappings: mappings,
-                title: title,
-                selectedIndex: selectedIndexBinding
-            ))) {
                 HStack(spacing: 4) {
                     if let valueText = selectedValueText {
                         Text(valueText)
@@ -130,8 +130,10 @@ struct SelectionRow: View {
                         .watchTextStyle(.secondary)
                 }
             }
-            .buttonStyle(.plain)
+            // The whole row opens the list, not only its texts and images.
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .onAppear {
             selectedIndex = initialSelectedIndex
         }

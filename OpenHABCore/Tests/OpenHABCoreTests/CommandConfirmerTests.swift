@@ -84,6 +84,40 @@ struct CommandConfirmerTests {
         #expect(widget.apply(event: OpenHABSitemapWidgetEvent(widgetId: "0600")) == .unchanged)
     }
 
+    /// `confirmCmd=[== ON="Really switch off?"]`: the server sends the message only while the item is ON.
+    @Test
+    func reloadedPageSetsAndClearsMessage() {
+        let onScreen = OpenHABWidget()
+        let whileOn = OpenHABWidget()
+        whileOn.state = "ON"
+        whileOn.commandConfirmMessage = "Really switch off?"
+        onScreen.update(from: whileOn)
+        #expect(onScreen.state == "ON")
+        #expect(onScreen.commandConfirmMessage == "Really switch off?")
+
+        let whileOff = OpenHABWidget()
+        whileOff.state = "OFF"
+        onScreen.update(from: whileOff)
+        #expect(onScreen.state == "OFF")
+        #expect(!onScreen.displayState.needsConfirmation)
+    }
+
+    @Test
+    func reloadedPageKeepsChildrenOnScreen() {
+        let child = OpenHABWidget()
+        child.widgetId = "0001"
+        let newChild = OpenHABWidget()
+        newChild.widgetId = "0001"
+        let added = OpenHABWidget()
+        added.widgetId = "0002"
+        let fetched = OpenHABWidget()
+        fetched.widgets = [newChild, added]
+
+        let parent = OpenHABWidget()
+        parent.update(from: fetched, keeping: ["0001": child])
+        #expect(parent.widgets.elementsEqual([child, added], by: ===))
+    }
+
     @Test
     func onlyMappingsWithReleaseAreBlocked() {
         let widget = OpenHABWidget()

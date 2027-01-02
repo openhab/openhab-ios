@@ -68,11 +68,23 @@ final class CommandConfirmationWatchUITests: XCTestCase {
         mode.tap()
         let two = app.buttons["Two"]
         XCTAssertTrue(two.waitForExistence(timeout: 4))
-        // Only the text reacts to taps, not the empty part of the row.
-        two.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        tapEmptyPart(of: two)
         answer("Confirm")
         XCTAssertTrue(app.staticTexts["UITestSentCommands"].waitForExistence(timeout: 4), "The list closes")
         XCTAssertEqual(sent, "TWO")
+    }
+
+    /// Short labels leave most of the row and of each option empty.
+    func testSelectionReactsToTapsBesideItsTexts() {
+        let preset = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Preset'")).firstMatch
+        scrollTo(preset)
+        tapEmptyPart(of: preset)
+        let optionB = app.buttons["B"]
+        XCTAssertTrue(optionB.waitForExistence(timeout: 4), "The list opens")
+        tapEmptyPart(of: optionB)
+        answer("Confirm")
+        XCTAssertTrue(app.staticTexts["UITestSentCommands"].waitForExistence(timeout: 4), "The list closes")
+        XCTAssertEqual(sent, "B")
     }
 
     func testStopDoesNotAsk() {
@@ -81,6 +93,11 @@ final class CommandConfirmationWatchUITests: XCTestCase {
         stop.tap()
         XCTAssertFalse(app.staticTexts["Really?"].waitForExistence(timeout: 1))
         XCTAssertEqual(sent, "STOP")
+    }
+
+    /// Right of the label, and left of a value or checkmark at the end.
+    private func tapEmptyPart(of element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
     }
 
     private func scrollTo(_ element: XCUIElement) {

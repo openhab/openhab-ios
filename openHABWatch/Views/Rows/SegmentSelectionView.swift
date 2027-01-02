@@ -122,6 +122,8 @@ struct SegmentSelectionView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
         )
+        // The empty part of the button reacts to taps too.
+        .contentShape(Rectangle())
         .accessibilityLabel(mapping.label)
         .accessibilityAddTraits(.isButton)
     }

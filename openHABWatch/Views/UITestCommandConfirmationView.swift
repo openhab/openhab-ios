@@ -51,7 +51,8 @@ struct UITestCommandConfirmationView: View {
                 mappings: ["One", "Two", "Three"].map { OpenHABWidgetMapping(command: $0.uppercased(), label: $0) },
                 selectedState: "ONE"
             ),
-            PreviewWidgetFactory.rollershutter(label: "Blinds")
+            PreviewWidgetFactory.rollershutter(label: "Blinds"),
+            PreviewWidgetFactory.selection(label: "Preset", options: [("A", "A"), ("B", "B")])
         ]
         for (index, widget) in widgets.enumerated() {
             widget.widgetId = "confirm-\(index)"
