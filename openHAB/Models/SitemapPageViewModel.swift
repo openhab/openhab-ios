@@ -33,7 +33,7 @@ class SitemapPageViewModel: ObservableObject {
     @Published var commandStates: [String: WidgetCommandLifecycleState] = [:]
     /// Active home's Real-time Sliders setting. Sliders read this while the thumb is moving.
     @Published private(set) var realTimeSliders = false
-    @Published private(set) var trackerStatus: NetworkStatus = .stopped
+    @Published var trackerStatus: NetworkStatus = .stopped
     @Published var widgetUpdateVersions: [String: Int] = [:]
     @Published private(set) var rowInputs: [SitemapRowInput] = []
     @Published var navigationPath: [LinkedPageNavigation] = []
@@ -57,6 +57,8 @@ class SitemapPageViewModel: ObservableObject {
     private var foregroundRefreshTask: Task<Void, Never>?
     private var networkObserverTask: Task<Void, Never>?
     let commandDispatcher = WidgetCommandDispatcher()
+    /// Holds the commands the page's alert asks about. Rows send through it.
+    let commandConfirmer = CommandConfirmer()
     let sitemapEventStream = SitemapEventStream()
     var defaultSitemap = ""
     private var defaultSitemapLabel = ""
@@ -66,6 +68,13 @@ class SitemapPageViewModel: ObservableObject {
     private var pageNetworkStatus: NetworkStatus?
     private var pageNetworkStatusAvailable = false
     var sseConnected = false
+    /// The widgets that show a commanded item and got no event since the command, by item name.
+    var widgetsAwaitingUpdate: [String: Set<String>] = [:]
+    var eventsDuringRefresh = SitemapEventReplayLog()
+    var lastStartedRefresh = 0
+    var lastShownRefresh = 0
+    /// Fetches the page in place of the server, for tests.
+    var fetchPageForTesting: (() async throws -> OpenHABPage?)?
     var sseNeedsRefreshOnReconnect = false
     var ssePreferred = true
     private var activePageHandlingKey: String?
@@ -763,7 +772,7 @@ extension SitemapPageViewModel {
     }
 
     @MainActor
-    private func updateUI(with page: OpenHABPage, origin: PageUpdateOrigin) async {
+    func updateUI(with page: OpenHABPage, origin: PageUpdateOrigin) async {
         let updateStartedAt = Date()
         logger.debug("Incoming sitemap update origin=\(origin.rawValue, privacy: .public), widgets=\(page.widgets.count)")
         let titleChanged = currentPage == nil || currentPage?.title != page.title
@@ -785,11 +794,10 @@ extension SitemapPageViewModel {
             navigationPath.append(nav)
         }
 
-        // Phase 2: slider override sync
-        _ = clearSyncedSliderOverrides(using: newWidgets)
         let firstApplyMs = Int((Date().timeIntervalSince(applyStartedAt) * 1000).rounded())
 
-        // Phase 3: row input rebuild (incremental — reuses inputs for unchanged rows)
+        // Phase 2: row input rebuild (incremental — reuses inputs for unchanged rows),
+        // then slider override sync
         let pageKey = "\(defaultSitemap)|\(pageId)"
         let visibleWidgets = relevantWidgets
         let prevRenderKeys = previousBuildRenderKeys
@@ -873,6 +881,9 @@ extension SitemapPageViewModel {
             }
             rowInputs = result.inputs
         }
+        // Only now do the rows have the server's values. Clearing the overrides any earlier
+        // shows the previous value until the rows are rebuilt.
+        _ = clearSyncedSliderOverrides(using: widgets)
     }
 
     private func trackWidgetUpdates(in widgets: [OpenHABWidget]) {

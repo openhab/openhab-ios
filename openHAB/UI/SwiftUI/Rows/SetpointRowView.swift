@@ -23,7 +23,20 @@ private func sendSetpointValue(_ value: Double, for input: SetpointRowInput, vie
         unit: input.unit,
         format: input.numberPattern
     )
-    viewModel.sendToUpdate(itemname: itemName, state: state)
+    let displayState = input.displayState
+    let change = SetpointDisplayFormatter.changeText(
+        from: input.serverValue,
+        to: value,
+        state: displayState.effectiveState,
+        labelValue: displayState.labelValue,
+        step: displayState.step,
+        unit: input.unit,
+        numberPattern: input.numberPattern,
+        locale: Locale.current
+    )
+    viewModel.commandConfirmer.run(confirming: displayState.commandConfirmMessage, detail: change) {
+        viewModel.sendToUpdate(itemname: itemName, state: state)
+    }
 }
 
 private struct SetpointRowContent: View {

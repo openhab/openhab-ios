@@ -60,6 +60,7 @@ enum CommandSendOrigin: String {
 enum PageUpdateOrigin: String {
     case initialPoll
     case longPolling
+    case commandRefresh
 }
 
 struct QueuedCommand {
@@ -187,6 +188,7 @@ struct WidgetRenderKey: Equatable, Sendable {
     let releaseCommand: String?
     let command: String?
     let stateless: Bool?
+    let commandConfirmMessage: String?
     let linkedPageLink: String?
     let linkedPageTitle: String?
     let mappings: [WidgetMappingKey]
@@ -227,6 +229,7 @@ struct WidgetRenderKey: Equatable, Sendable {
             releaseCommand: widget.releaseCommand,
             command: widget.command,
             stateless: widget.stateless,
+            commandConfirmMessage: widget.commandConfirmMessage,
             linkedPageLink: widget.linkedPage?.link,
             linkedPageTitle: widget.linkedPage?.title,
             mappings: widget.mappings.map(WidgetMappingKey.init),
@@ -271,6 +274,7 @@ extension WidgetRenderKey {
             releaseCommand: snapshot.releaseCommand,
             command: snapshot.command,
             stateless: snapshot.stateless,
+            commandConfirmMessage: snapshot.commandConfirmMessage,
             linkedPageLink: snapshot.linkedPage?.link,
             linkedPageTitle: snapshot.linkedPage?.title,
             mappings: snapshot.mappings.map(WidgetMappingKey.init),

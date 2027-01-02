@@ -22,6 +22,8 @@ struct SelectionListView: View {
     @Binding var selectedIndex: Int?
     @Environment(\.dismiss) private var dismiss
     @State private var commandSender = WidgetCommandDispatcher()
+    /// Its own, because the page's alert cannot show over this pushed view.
+    @State private var commandConfirmer = CommandConfirmer()
 
     var body: some View {
         ScrollView {
@@ -51,6 +53,8 @@ struct SelectionListView: View {
                             RoundedRectangle(cornerRadius: 8)
                                 .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
                         )
+                        // The empty part of the button reacts to taps too.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
@@ -59,11 +63,13 @@ struct SelectionListView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .commandConfirmationAlert(commandConfirmer)
     }
 
     private func selectOption(at index: Int) {
-        selectedIndex = index
-        if let selectedCommand = mappings[safe: index]?.command {
+        guard let selectedCommand = mappings[safe: index]?.command else { return }
+        commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            selectedIndex = index
             commandSender.send(
                 selectedCommand,
                 for: widget,
@@ -102,18 +108,16 @@ struct SelectionRow: View {
     }
 
     var body: some View {
-        HStack {
+        NavigationLink(destination: LazyView(SelectionListView(
+            widget: widget,
+            mappings: mappings,
+            title: title,
+            selectedIndex: selectedIndexBinding
+        ))) {
             HStack {
                 WatchIconView(model: widget.iconRenderModel(), settings: settings)
                 WatchLabelText(text: title, labelColor: widget.labelcolor)
                 Spacer()
-            }
-            NavigationLink(destination: LazyView(SelectionListView(
-                widget: widget,
-                mappings: mappings,
-                title: title,
-                selectedIndex: selectedIndexBinding
-            ))) {
                 HStack(spacing: 4) {
                     if let valueText = selectedValueText {
                         Text(valueText)
@@ -126,8 +130,10 @@ struct SelectionRow: View {
                         .watchTextStyle(.secondary)
                 }
             }
-            .buttonStyle(.plain)
+            // The whole row opens the list, not only its texts and images.
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .onAppear {
             selectedIndex = initialSelectedIndex
         }

@@ -545,6 +545,19 @@ struct OpenHABRootView: View {
 private extension OpenHABRootView {
     @ViewBuilder
     var contentView: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["UITestCommandConfirmation"] != nil {
+            UITestCommandConfirmationView()
+        } else {
+            selectedContentView
+        }
+        #else
+        selectedContentView
+        #endif
+    }
+
+    @ViewBuilder
+    private var selectedContentView: some View {
         switch currentContent {
         case .webview, .mainUIPage:
             nativeBarContent(tileTitle: nil)

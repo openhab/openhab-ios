@@ -259,6 +259,7 @@ private struct ColorPickerRowConfig {
 private func makeColorPickerRowContent(_ config: ColorPickerRowConfig) -> ColorPickerRowContent {
     ColorPickerRowContent(
         input: config.input,
+        confirmer: config.viewModel.commandConfirmer,
         onSendImmediate: { command in
             guard let itemName = config.input.itemName else { return }
             config.viewModel.sendCommand(command, for: itemName, policy: .immediate)
@@ -281,11 +282,12 @@ private func makeColorPickerRowContent(_ config: ColorPickerRowConfig) -> ColorP
 
 /// A button that sends `tapCommand` on a short press and `longPressCommand` after a 0.5 s hold,
 /// matching the openHAB BasicUI colorpicker behaviour (ON/OFF for tap, INCREASE/DECREASE for hold).
+/// Without a `longPressCommand` a hold counts as a tap.
 private struct BrightnessButton: View {
     let symbol: SFSymbol
     let accessibilityLabel: String
     let tapCommand: String
-    let longPressCommand: String
+    let longPressCommand: String?
     let onSend: (String) -> Void
 
     @State private var longPressTask: Task<Void, Never>?
@@ -313,7 +315,7 @@ private struct BrightnessButton: View {
     }
 
     private func pressStarted() {
-        guard longPressTask == nil else { return }
+        guard let longPressCommand, longPressTask == nil else { return }
         isLongPress = false
         longPressTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -338,6 +340,7 @@ private struct BrightnessButton: View {
 
 private struct ColorPickerRowContent: View {
     let input: ColorPickerRowInput
+    let confirmer: CommandConfirmer
     let onSendImmediate: (String) -> Void
     let onSendDebounced: (String) -> Void
     let onCancelPending: () -> Void
@@ -346,6 +349,11 @@ private struct ColorPickerRowContent: View {
     @State private var lastImmediateSendAt: Date = .distantPast
     @State private var isEditingColor = false
     @State private var isPresentingColorWheel = false
+    /// Whether the wheel was closed with Done, not by swiping it away, and its color needs a confirmation.
+    @State private var asksAfterWheelCloses = false
+    /// What a cancelled confirmation goes back to. Set from opening the wheel until the question is
+    /// answered, and follows the server meanwhile.
+    @State private var colorBeforeWheel: HSBSelection?
     @State private var suppressNextColorSync = false
     @State private var triggerFeedback = false
 
@@ -374,12 +382,13 @@ private struct ColorPickerRowContent: View {
                     symbol: .arrowtriangleDownCircle,
                     accessibilityLabel: "Decrease brightness",
                     tapCommand: "OFF",
-                    longPressCommand: "DECREASE",
-                    onSend: onSendImmediate
+                    longPressCommand: displayState.needsConfirmation ? nil : "DECREASE",
+                    onSend: sendConfirmed
                 )
 
                 Button {
                     triggerFeedback.toggle()
+                    colorBeforeWheel = selection
                     isPresentingColorWheel = true
                 } label: {
                     Circle()
@@ -400,8 +409,8 @@ private struct ColorPickerRowContent: View {
                     symbol: .arrowtriangleUpCircle,
                     accessibilityLabel: "Increase brightness",
                     tapCommand: "ON",
-                    longPressCommand: "INCREASE",
-                    onSend: onSendImmediate
+                    longPressCommand: displayState.needsConfirmation ? nil : "INCREASE",
+                    onSend: sendConfirmed
                 )
             } else {
                 Circle()
@@ -418,13 +427,18 @@ private struct ColorPickerRowContent: View {
             applyServerState(displayState.effectiveState)
         }
         .onChange(of: displayState.effectiveState) { _, newState in
+            guard colorBeforeWheel == nil else {
+                colorBeforeWheel = parseSelection(from: newState) ?? colorBeforeWheel
+                return
+            }
             guard !isEditingColor, !isPresentingColorWheel else { return }
             applyServerState(newState)
         }
         .onChange(of: selection) {
             sendColorCommand()
         }
-        .sheet(isPresented: $isPresentingColorWheel) {
+        // The page's alert cannot show over the sheet, so the question waits until it has closed.
+        .sheet(isPresented: $isPresentingColorWheel, onDismiss: colorWheelClosed) {
             ColorWheelSheetView(
                 selection: $selection,
                 isEnabled: !input.readOnly,
@@ -445,11 +459,19 @@ private struct ColorPickerRowContent: View {
         return "Hue \(huePercent) percent, saturation \(saturationPercent) percent, brightness \(brightnessPercent) percent"
     }
 
+    private func sendConfirmed(_ command: String) {
+        confirmer.run(confirming: input.displayState.commandConfirmMessage) {
+            onSendImmediate(command)
+        }
+    }
+
     private func sendColorCommand() {
         if suppressNextColorSync {
             suppressNextColorSync = false
             return
         }
+        // Sent after Done and the confirmation instead.
+        guard !input.displayState.needsConfirmation else { return }
 
         let command = selection.openHABCommand
         logger.info("Sending color command: \(command)")
@@ -491,7 +513,7 @@ private struct ColorPickerRowContent: View {
 
     private func handleSliderEditingChanged(_ isEditing: Bool) {
         isEditingColor = isEditing
-        if !isEditing {
+        if !isEditing, !input.displayState.needsConfirmation {
             onSendImmediate(selection.openHABCommand)
         }
     }
@@ -499,7 +521,41 @@ private struct ColorPickerRowContent: View {
     private func dismissColorWheel() {
         isEditingColor = false
         isPresentingColorWheel = false
+        guard !input.displayState.needsConfirmation else {
+            asksAfterWheelCloses = true
+            return
+        }
         onSendImmediate(selection.openHABCommand)
+    }
+
+    private func colorWheelClosed() {
+        let isDone = asksAfterWheelCloses
+        asksAfterWheelCloses = false
+        isEditingColor = false
+        guard isDone || input.displayState.needsConfirmation else {
+            colorBeforeWheel = nil
+            return
+        }
+        let command = selection.openHABCommand
+        guard isDone, command != colorBeforeWheel?.openHABCommand else {
+            restoreColorBeforeWheel()
+            return
+        }
+        confirmer.run(
+            confirming: input.displayState.commandConfirmMessage,
+            onCancel: restoreColorBeforeWheel
+        ) {
+            colorBeforeWheel = nil
+            onSendImmediate(command)
+        }
+    }
+
+    private func restoreColorBeforeWheel() {
+        guard let previous = colorBeforeWheel else { return }
+        colorBeforeWheel = nil
+        guard previous != selection else { return }
+        suppressNextColorSync = true
+        selection = previous
     }
 }
 

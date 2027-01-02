@@ -16,6 +16,7 @@ import SwiftUI
 
 private struct DateInputRowConfig {
     let input: InputRowInput
+    let confirmer: CommandConfirmer
     let onSendCommand: (String) -> Void
 }
 
@@ -24,7 +25,8 @@ private func makeDateInputRowContent(_ config: DateInputRowConfig) -> DateInputR
     DateInputRowContent(
         input: config.input,
         iconInput: config.input.icon,
-        inputHint: config.input.inputHint
+        inputHint: config.input.inputHint,
+        confirmer: config.confirmer
     ) { command in
         config.onSendCommand(command)
     }
@@ -34,11 +36,13 @@ private struct DateInputRowContent: View {
     let input: InputRowInput
     let iconInput: RowIconInput
     let inputHint: OpenHABWidget.InputHint
+    let confirmer: CommandConfirmer
     let onSendCommand: (String) -> Void
 
     @State private var suppressSendingNewValue = false
     @State private var suppressNextServerSync = false
     @State private var selectedDate = Date.distantPast
+    @State private var cancelCount = 0
 
     private let logger = Logger(subsystem: "org.openhab", category: "WidgetDatePickerInputView")
 
@@ -74,22 +78,32 @@ private struct DateInputRowContent: View {
                     suppressSendingNewValue = false
                     return
                 }
-                sendDateCommand(newDate)
+                confirmer.run(
+                    confirming: displayState.commandConfirmMessage,
+                    onCancel: { cancelCount += 1 },
+                    action: { sendDateCommand(newDate) }
+                )
             }
             .disabled(input.readOnly)
         }
         .onAppear {
-            let newDate = try? Date(displayState.effectiveState, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-            programmaticallySetDate(newDate ?? Date.now)
+            showServerDate(displayState.effectiveState)
+        }
+        .onChange(of: cancelCount) {
+            showServerDate(displayState.effectiveState)
         }
         .onChange(of: displayState.effectiveState) { _, newState in
             guard !suppressNextServerSync else {
                 suppressNextServerSync = false
                 return
             }
-            let newDate = try? Date(newState, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-            programmaticallySetDate(newDate ?? Date())
+            showServerDate(newState)
         }
+    }
+
+    private func showServerDate(_ state: String) {
+        let newDate = try? Date(state, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        programmaticallySetDate(newDate ?? Date.now)
     }
 
     private func programmaticallySetDate(_ newDate: Date) {
@@ -112,7 +126,8 @@ struct DatePickerInputRowView: View {
     var body: some View {
         makeDateInputRowContent(
             DateInputRowConfig(
-                input: input
+                input: input,
+                confirmer: viewModel.commandConfirmer
             ) { command in
                 guard let itemName = input.itemName else { return }
                 viewModel.sendCommand(command, for: itemName)

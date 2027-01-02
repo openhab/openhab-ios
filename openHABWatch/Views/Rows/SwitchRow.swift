@@ -16,6 +16,7 @@ import SwiftUI
 struct SwitchRow: View {
     let widget: OpenHABWidget
     @Environment(AppSettings.self) var settings
+    @Environment(UserData.self) var pageData
     let stateToken: String
     @State private var localIsOn: Bool?
     @State private var commandSender = WidgetCommandDispatcher()
@@ -29,11 +30,11 @@ struct SwitchRow: View {
             get: { isOn },
             set: { newValue in
                 localIsOn = newValue
-                if newValue {
-                    commandSender.send("ON", for: widget, policy: .immediate)
-                } else {
-                    commandSender.send("OFF", for: widget, policy: .immediate)
-                }
+                pageData.commandConfirmer.run(
+                    confirming: widget.commandConfirmMessage,
+                    onCancel: { localIsOn = nil },
+                    action: { commandSender.send(newValue ? "ON" : "OFF", for: widget, policy: .immediate) }
+                )
             }
         )) {
             HStack {

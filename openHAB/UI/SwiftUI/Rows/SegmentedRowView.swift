@@ -21,6 +21,7 @@ private struct SegmentedRowContent: View {
     let widgetVersion: Int
     let interactionState: RowInteractionState
     let fallbackSymbol: SFSymbol?
+    let confirmer: CommandConfirmer
     let sendCommand: (String, WidgetCommandPolicy, WidgetCommandPhase) -> Void
 
     @Environment(\.colorScheme) var colorScheme
@@ -32,6 +33,8 @@ private struct SegmentedRowContent: View {
     @State private var optimisticStartVersion: Int?
     @State private var revertTask: Task<Void, Never>?
     @State private var pressedIndex: Int?
+    /// Decided when the press starts: the press can change the item, and with it the message.
+    @State private var asksOnRelease = false
     @State private var singlePressed = false
     @State private var triggerSelectionFeedback = false
     @State private var triggerPressFeedback = false
@@ -217,42 +220,58 @@ private struct SegmentedRowContent: View {
             )
             .contentShape(Rectangle())
             .onTapGesture {
-                if !isSelected {
-                    // Toggle ON
-                    triggerSelectionFeedback.toggle()
-                    startOptimisticSelection(
-                        command: mapping.command,
+                confirmer.run(confirming: displayState.commandConfirmMessage) {
+                    toggleSingleMapping(
+                        mapping,
+                        isSelected: isSelected,
                         displayState: displayState,
                         mappings: mappings,
                         widgetVersion: widgetVersion
                     )
-                    logger.info("Single mapping toggle ON, command: \(mapping.command)")
-                    sendCommand(mapping.command, .immediate, .change)
-                } else {
-                    // Toggle OFF
-                    let offCommand: String = {
-                        if let rc = mapping.releaseCommand, !rc.isEmpty {
-                            return rc
-                        }
-                        // Default to OFF if no explicit releaseCommand is provided
-                        return "OFF"
-                    }()
-                    triggerSelectionFeedback.toggle()
-                    // Clear optimistic selection to reflect OFF state locally until server echoes
-                    optimisticSelectedIndex = nil
-                    optimisticBaseState = displayState.effectiveState
-                    optimisticWidgetId = displayState.widgetId
-                    optimisticStartVersion = widgetVersion
-                    revertTask?.cancel()
-                    revertTask = nil
-                    logger.info("Single mapping toggle OFF, command: \(offCommand)")
-                    sendCommand(offCommand, .immediate, .change)
                 }
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isSelected)
     }
 
     // MARK: - Helper Methods
+
+    private func toggleSingleMapping(_ mapping: OpenHABWidgetMapping,
+                                     isSelected: Bool,
+                                     displayState: WidgetDisplayState,
+                                     mappings: [OpenHABWidgetMapping],
+                                     widgetVersion: Int) {
+        if !isSelected {
+            // Toggle ON
+            triggerSelectionFeedback.toggle()
+            startOptimisticSelection(
+                command: mapping.command,
+                displayState: displayState,
+                mappings: mappings,
+                widgetVersion: widgetVersion
+            )
+            logger.info("Single mapping toggle ON, command: \(mapping.command)")
+            sendCommand(mapping.command, .immediate, .change)
+        } else {
+            // Toggle OFF
+            let offCommand: String = {
+                if let rc = mapping.releaseCommand, !rc.isEmpty {
+                    return rc
+                }
+                // Default to OFF if no explicit releaseCommand is provided
+                return "OFF"
+            }()
+            triggerSelectionFeedback.toggle()
+            // Clear optimistic selection to reflect OFF state locally until server echoes
+            optimisticSelectedIndex = nil
+            optimisticBaseState = displayState.effectiveState
+            optimisticWidgetId = displayState.widgetId
+            optimisticStartVersion = widgetVersion
+            revertTask?.cancel()
+            revertTask = nil
+            logger.info("Single mapping toggle OFF, command: \(offCommand)")
+            sendCommand(offCommand, .immediate, .change)
+        }
+    }
 
     private func selectedIndex(for state: String, mappings: [OpenHABWidgetMapping]) -> Int? {
         mappings.firstIndex { $0.command == state }
@@ -274,17 +293,19 @@ private struct SegmentedRowContent: View {
 
         Button {
             logger.info("Segment tapped: \(index), command: \(mapping.command)")
-            startOptimisticSelection(
-                command: mapping.command,
-                displayState: displayState,
-                mappings: mappings,
-                widgetVersion: widgetVersion
-            )
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                optimisticSelectedIndex = index
+            confirmer.run(confirming: displayState.commandConfirmMessage) {
+                startOptimisticSelection(
+                    command: mapping.command,
+                    displayState: displayState,
+                    mappings: mappings,
+                    widgetVersion: widgetVersion
+                )
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    optimisticSelectedIndex = index
+                }
+                triggerSelectionFeedback.toggle()
+                sendCommand(mapping.command, .immediate, .change)
             }
-            triggerSelectionFeedback.toggle()
-            sendCommand(mapping.command, .immediate, .change)
         } label: {
             Text(mapping.label)
                 .ohTextToken(.control)
@@ -299,6 +320,7 @@ private struct SegmentedRowContent: View {
     @ViewBuilder
     private func pressReleaseButton(for mapping: OpenHABWidgetMapping, at index: Int) -> some View {
         let isPressed = pressedIndex == index
+        let isBlocked = input.displayState.isPressReleaseBlocked(for: mapping)
         Text(mapping.label)
             .ohTextToken(.control)
             .bold()
@@ -319,12 +341,17 @@ private struct SegmentedRowContent: View {
                     .stroke(Color.secondary.opacity(0.3), lineWidth: 0.5)
             )
             .contentShape(Rectangle())
+            .opacity(isBlocked ? 0.4 : 1)
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { _ in
                         if pressedIndex != index {
+                            guard !isBlocked else { return }
                             pressedIndex = index
                             triggerPressFeedback.toggle()
+                            // The question comes on release, an alert would end the press.
+                            asksOnRelease = input.displayState.needsConfirmation
+                            guard !asksOnRelease else { return }
                             // Send command on press
                             logger.info("Sending press command: \(mapping.command)")
                             sendCommand(
@@ -335,7 +362,14 @@ private struct SegmentedRowContent: View {
                         }
                     }
                     .onEnded { _ in
+                        guard pressedIndex == index else { return }
                         pressedIndex = nil
+                        if asksOnRelease {
+                            confirmer.run(confirming: input.displayState.commandConfirmMessage) {
+                                sendCommand(mapping.command, .immediate, .change)
+                            }
+                            return
+                        }
                         if let releaseCommand = mapping.releaseCommand, !releaseCommand.isEmpty {
                             triggerPressFeedback.toggle()
                             logger.info("Sending release command: \(releaseCommand)")
@@ -384,7 +418,8 @@ struct SegmentedRowView: View {
             input: input,
             widgetVersion: viewModel.widgetUpdateVersion(for: input.widgetId),
             interactionState: viewModel.rowInteractionState(for: input.itemName),
-            fallbackSymbol: fallbackSymbol
+            fallbackSymbol: fallbackSymbol,
+            confirmer: viewModel.commandConfirmer
         ) { command, policy, phase in
             guard let itemName = input.itemName else { return }
             viewModel.sendCommand(command, for: itemName, policy: policy, phase: phase)

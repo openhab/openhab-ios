@@ -30,6 +30,7 @@ public protocol WidgetRendering {
     var releaseOnly: Bool? { get }
     var switchSupport: Bool { get }
     var hasLinkedPage: Bool { get }
+    var commandConfirmMessage: String? { get }
 }
 
 // MARK: - Shared implementations
@@ -141,7 +142,8 @@ public extension WidgetRendering {
             mappings: effectiveMappings,
             hasPressReleaseMappings: hasPressReleaseMappings,
             selectedIndex: selectedIndex,
-            selectedLabel: selectedLabel
+            selectedLabel: selectedLabel,
+            commandConfirmMessage: commandConfirmMessage
         )
     }
 

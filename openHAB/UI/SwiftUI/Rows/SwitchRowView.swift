@@ -19,7 +19,8 @@ private func makeSwitchRowContent(input: ToggleRowInput,
                                   viewModel: SitemapPageViewModel) -> SwitchRowContent {
     SwitchRowContent(
         input: input,
-        interactionState: viewModel.rowInteractionState(for: input.itemName)
+        interactionState: viewModel.rowInteractionState(for: input.itemName),
+        confirmer: viewModel.commandConfirmer
     ) { command in
         guard let itemName = input.itemName else { return }
         viewModel.sendCommand(itemname: itemName, command: command)
@@ -29,8 +30,12 @@ private func makeSwitchRowContent(input: ToggleRowInput,
 private struct SwitchRowContent: View {
     let input: ToggleRowInput
     let interactionState: RowInteractionState
+    let confirmer: CommandConfirmer
     let onSendCommand: (String) -> Void
     @State private var localIsOn: Bool?
+    /// Whether the user is asked to confirm `localIsOn`. Nothing about an earlier command may
+    /// clear it then.
+    @State private var isInQuestion = false
     @State private var revertTask: Task<Void, Never>?
 
     private let logger = Logger(subsystem: "org.openhab", category: "WidgetSwitchView")
@@ -59,11 +64,22 @@ private struct SwitchRowContent: View {
                     localIsOn = newValue
                     let newState = newValue ? "ON" : "OFF"
                     logger.info("Switch to \(newState, privacy: .public)")
-                    onSendCommand(newState)
                     // Revert is driven by interactionState transitions (see onChange below),
                     // not a fixed tap-time timer. Cancel any prior revert from an earlier command.
                     revertTask?.cancel()
                     revertTask = nil
+                    isInQuestion = true
+                    confirmer.run(
+                        confirming: displayState.commandConfirmMessage,
+                        onCancel: {
+                            isInQuestion = false
+                            localIsOn = nil
+                        },
+                        action: {
+                            isInQuestion = false
+                            onSendCommand(newState)
+                        }
+                    )
                 }
             ))
             .padding(2)
@@ -72,12 +88,14 @@ private struct SwitchRowContent: View {
         }
         .contentShape(Rectangle())
         .onChange(of: displayState.effectiveState) {
+            guard !isInQuestion else { return }
             // Server confirmed the new state — clear optimistic override.
             revertTask?.cancel()
             revertTask = nil
             localIsOn = nil
         }
         .onChange(of: interactionState) { _, newState in
+            guard !isInQuestion else { return }
             switch newState {
             case .idle:
                 // HTTP command completed. Wait a short window for SSE/long-poll to arrive

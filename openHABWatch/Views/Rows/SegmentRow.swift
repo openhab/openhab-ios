@@ -17,7 +17,10 @@ struct SegmentRow: View {
     let widget: OpenHABWidget
     let stateToken: String
     @Environment(AppSettings.self) var settings
+    @Environment(UserData.self) var pageData
     @State private var pressedIndex: Int?
+    /// Decided when the press starts: the press can change the item, and with it the message.
+    @State private var asksOnRelease = false
     @State private var singlePressed = false
     @State private var triggerPressFeedback = false
     @State private var viewModel: WidgetRowViewModel
@@ -71,6 +74,7 @@ struct SegmentRow: View {
             ForEach(viewModel.mappings.indices, id: \.self) { index in
                 let mapping = viewModel.mappings[index]
                 inlineButton(label: mapping.label, isPressed: pressedIndex == index)
+                    .opacity(widget.displayState.isPressReleaseBlocked(for: mapping) ? 0.4 : 1)
                     .overlay {
                         GeometryReader { geometry in
                             Color.clear
@@ -81,14 +85,23 @@ struct SegmentRow: View {
                                             let bounds = CGRect(origin: .zero, size: geometry.size)
                                             guard bounds.contains(value.startLocation) else { return }
                                             if pressedIndex != index {
+                                                let displayState = widget.displayState
+                                                guard !displayState.isPressReleaseBlocked(for: mapping) else { return }
                                                 pressedIndex = index
                                                 triggerPressFeedback.toggle()
+                                                // The question comes on release, an alert would end the press.
+                                                asksOnRelease = displayState.needsConfirmation
+                                                guard !asksOnRelease else { return }
                                                 commandSender.sendPress(mapping.command, for: widget)
                                             }
                                         }
                                         .onEnded { _ in
                                             guard pressedIndex == index else { return }
                                             pressedIndex = nil
+                                            guard !asksOnRelease else {
+                                                sendConfirmed(mapping.command)
+                                                return
+                                            }
                                             commandSender.sendRelease(mapping.releaseCommand, for: widget)
                                         }
                                 )
@@ -173,6 +186,12 @@ struct SegmentRow: View {
         _viewModel = State(wrappedValue: WidgetRowViewModel(widget: widget))
     }
 
+    private func sendConfirmed(_ command: String) {
+        pageData.commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            commandSender.send(command, for: widget, policy: .immediate)
+        }
+    }
+
     // MARK: - Single Mapping func
 
     private func singleButton(for mapping: OpenHABWidgetMapping) -> some View {
@@ -190,7 +209,7 @@ struct SegmentRow: View {
                                 .onEnded { value in
                                     if singlePressed, bounds.contains(value.location) {
                                         triggerPressFeedback.toggle()
-                                        commandSender.send(mapping.command, for: widget, policy: .immediate)
+                                        sendConfirmed(mapping.command)
                                     }
                                     singlePressed = false
                                 }

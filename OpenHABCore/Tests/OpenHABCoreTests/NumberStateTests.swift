@@ -15,6 +15,14 @@ import UIKit
 
 @Suite("NumberState")
 struct NumberStateTests {
+    struct SetpointChange {
+        let state: String
+        var label: String?
+        var unit: String?
+        var pattern: String?
+        let expected: String
+    }
+
     @Test("toString formats with display pattern")
     func toStringFormatting() {
         #expect(NumberState(value: 100.3, format: "%d").toString(locale: nil) == "100")
@@ -144,6 +152,28 @@ struct NumberStateTests {
                 numberPattern: nil,
                 locale: SetpointDisplayFormatter.dotDecimalLocale
             ) == "16.0 °C"
+        )
+    }
+
+    @Test("setpoint change shows both values in the same format", arguments: [
+        SetpointChange(state: "20 °C", label: "20.0 °C", unit: "°C", pattern: "%.1f %unit%", expected: "20,0 °C → 20,5 °C"),
+        SetpointChange(state: "20 °C", unit: "°C", expected: "20.0 °C → 20.5 °C"),
+        SetpointChange(state: "20", label: "20.0", expected: "20.0 → 20.5"),
+        SetpointChange(state: "NULL", label: "-", unit: "°C", pattern: "%.1f %unit%", expected: "- → 20,5 °C"),
+        SetpointChange(state: "UNDEF", expected: "- → 20.5")
+    ])
+    func setpointChangeText(change: SetpointChange) {
+        #expect(
+            SetpointDisplayFormatter.changeText(
+                from: 20,
+                to: 20.5,
+                state: change.state,
+                labelValue: change.label,
+                step: 0.5,
+                unit: change.unit,
+                numberPattern: change.pattern,
+                locale: Locale(identifier: "de")
+            ) == change.expected
         )
     }
 

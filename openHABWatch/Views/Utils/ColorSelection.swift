@@ -60,8 +60,17 @@ struct ColorSelection: View {
     @State private var ypos: Double = 100
     @State private var dragStart: CGPoint?
     @State private var commandSender = WidgetCommandDispatcher()
+    /// Its own, because the page's alert cannot show over this pushed view.
+    @State private var commandConfirmer = CommandConfirmer()
+    /// Whether the handle was moved to a color that is not sent before Done and the confirmation.
+    @State private var hasUnsentColor = false
+    @Environment(\.dismiss) private var dismiss
 
     private let handleRadius = 12.5
+
+    private var needsConfirmation: Bool {
+        !widget.commandConfirmMessage.isNilOrEmpty
+    }
 
     var body: some View {
         // Use a clockwise spectrum to match the handle's hue direction.
@@ -90,10 +99,34 @@ struct ColorSelection: View {
                 initializeFromState(geometry.size)
             }
             .onChange(of: widget.item?.state ?? "") { _, newState in
-                guard !newState.isEmpty else { return }
+                guard !newState.isEmpty, !hasUnsentColor else { return }
                 updateFromState(newState, geometry.size)
             }
         }
+        .commandConfirmationAlert(commandConfirmer)
+        .toolbar {
+            // Going back without Done drops the new color.
+            if needsConfirmation || hasUnsentColor {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: finish)
+                }
+            }
+        }
+    }
+
+    private func finish() {
+        guard hasUnsentColor else {
+            dismiss()
+            return
+        }
+        commandConfirmer.run(
+            confirming: widget.commandConfirmMessage,
+            onCancel: { dismiss() },
+            action: {
+                sendColorCommand(force: true)
+                dismiss()
+            }
+        )
     }
 
     /// Prevent the draggable element from going over its limit
@@ -157,6 +190,9 @@ struct ColorSelection: View {
             .overlay(thumb.isDragging ? Circle().stroke(Color.white, lineWidth: 2) : nil)
             .foregroundStyle(.white)
             .frame(width: 25, height: 25, alignment: .center)
+            .accessibilityElement()
+            .accessibilityLabel("Color wheel")
+            .accessibilityIdentifier("colorHandle")
             .position(limitCircle(CGPoint(x: xpos, y: ypos), geometry.size))
             .animation(.interactiveSpring(), value: thumb.isDragging)
             .gesture(drag)
@@ -209,9 +245,13 @@ struct ColorSelection: View {
         let radius = sqrt(dx * dx + dy * dy)
         let maxRadius = max(1.0, Double(min(size.width, size.height) / 2))
         saturation = max(0.0, min(1.0, radius / maxRadius))
-        if send {
-            sendColorCommand(force: force)
+        guard send else { return }
+        guard !needsConfirmation else {
+            hasUnsentColor = true
+            return
         }
+        hasUnsentColor = false
+        sendColorCommand(force: force)
     }
 
     private func sendColorCommand(force: Bool) {

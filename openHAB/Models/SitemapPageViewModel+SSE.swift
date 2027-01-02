@@ -113,9 +113,48 @@ extension SitemapPageViewModel {
         }
     }
 
+    /// Fetches the page once and shows it, without restarting the event stream. For a change the
+    /// server did not send an event for.
+    func refreshPage() async {
+        // A long-polling page gets its changes from the poll. The task also identifies the page
+        // handling run: a restart meanwhile loads the page itself.
+        guard let streamTask = sseStreamTask else { return }
+        lastStartedRefresh += 1
+        let number = lastStartedRefresh
+        let reload = eventsDuringRefresh.beginReload()
+        let page: OpenHABPage?
+        do {
+            page = try await fetchPage()
+        } catch {
+            eventsDuringRefresh.endReload(reload)
+            logger.info("Refreshing the page failed: \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        let missedEvents = eventsDuringRefresh.endReload(reload)
+        // Of two overlapping refreshes the later one has the newer states.
+        guard let page, !Task.isCancelled, sseStreamTask == streamTask, number > lastShownRefresh else { return }
+        lastShownRefresh = number
+        // The page may be older than the events that arrived meanwhile.
+        for event in missedEvents {
+            page.apply(event: event)
+        }
+        await updateUI(with: page, origin: .commandRefresh)
+    }
+
+    private func fetchPage() async throws -> OpenHABPage? {
+        if let fetchPageForTesting {
+            return try await fetchPageForTesting()
+        }
+        return try await openAPIService?.pollDataForPage(sitemapname: defaultSitemap, pageId: pageId, longPolling: false)
+    }
+
     func applySseWidgetEvent(_ event: OpenHABSitemapWidgetEvent) {
         guard let currentPage else { return }
         guard let widgetId = event.widgetId else { return }
+        eventsDuringRefresh.record(event)
+        for itemname in widgetsAwaitingUpdate.keys {
+            widgetsAwaitingUpdate[itemname]?.remove(widgetId)
+        }
 
         if widgetId == pageId, let label = event.label {
             objectWillChange.send()
@@ -129,7 +168,6 @@ extension SitemapPageViewModel {
         case .applied:
             objectWillChange.send()
             widgetUpdateVersions[widgetId, default: 0] += 1
-            _ = clearSyncedSliderOverrides(using: currentPage.widgets)
             rebuildRowInputs()
             isUpdating = false
         case .requiresPageReload:

@@ -91,6 +91,10 @@ public class OpenHABWidget: NSObject, MKAnnotation, Identifiable, ObservableObje
     @Published public var iconColor = ""
     @Published public var labelcolor = ""
     @Published public var valuecolor = ""
+    /// A confirmation prompt to show before sending a command from this widget, or nil if none
+    /// is required. Set server-side (openHAB core sitemap `confirmCmd`) and, like visibility/icon/
+    /// labelcolor, can change dynamically via SSE.
+    @Published public var commandConfirmMessage: String?
     public var service = ""
     @Published public var state = ""
     public var text = ""
@@ -169,7 +173,8 @@ public extension OpenHABWidget {
                      staticIcon: Bool? = nil,
                      unit: String? = nil,
                      pattern: String? = nil,
-                     yAxisDecimalPattern: String? = nil) {
+                     yAxisDecimalPattern: String? = nil,
+                     commandConfirmMessage: String? = nil) {
         self.init()
         id = widgetId
         self.widgetId = widgetId
@@ -191,6 +196,7 @@ public extension OpenHABWidget {
         self.iconColor = iconColor ?? ""
         labelcolor = labelColor ?? ""
         valuecolor = valueColor ?? ""
+        self.commandConfirmMessage = commandConfirmMessage
         self.service = service ?? ""
         self.state = state ?? ""
         self.text = text ?? ""
@@ -302,6 +308,52 @@ public extension [OpenHABWidget] {
 }
 
 public extension OpenHABWidget {
+    /// Takes over everything a newly fetched copy of this widget says, so that the views that
+    /// observe this instance stay in place. `sendCommand` is kept.
+    /// - Parameter existing: The widgets on screen by ID. They stay the children, so an event
+    ///   applied through the parent reaches them.
+    func update(from other: OpenHABWidget, keeping existing: [String: OpenHABWidget] = [:]) {
+        label = other.label
+        type = other.type
+        icon = other.icon
+        state = other.state
+        text = other.text
+        inputHint = other.inputHint
+        encoding = other.encoding
+        isLeaf = other.isLeaf
+        item = other.item
+        iconColor = other.iconColor
+        labelcolor = other.labelcolor
+        valuecolor = other.valuecolor
+        commandConfirmMessage = other.commandConfirmMessage
+        url = other.url
+        period = other.period
+        service = other.service
+        legend = other.legend
+        refresh = other.refresh
+        height = other.height
+        forceAsItem = other.forceAsItem
+        minValue = other.minValue
+        maxValue = other.maxValue
+        step = other.step
+        pattern = other.pattern
+        unit = other.unit
+        switchSupport = other.switchSupport
+        mappings = other.mappings
+        linkedPage = other.linkedPage
+        visibility = other.visibility
+        staticIcon = other.staticIcon
+        labelSource = other.labelSource
+        releaseOnly = other.releaseOnly
+        row = other.row
+        column = other.column
+        releaseCommand = other.releaseCommand
+        command = other.command
+        stateless = other.stateless
+        yAxisDecimalPattern = other.yAxisDecimalPattern
+        widgets = other.widgets.map { existing[$0.widgetId] ?? $0 }
+    }
+
     @discardableResult
     func apply(event: OpenHABSitemapWidgetEvent) -> SitemapWidgetEventApplicationResult {
         guard let eventWidgetId = event.widgetId else { return .notFound }
@@ -316,6 +368,7 @@ public extension OpenHABWidget {
                 || event.enrichedItem != nil || event.labelcolor != nil
                 || event.valuecolor != nil || event.iconcolor != nil
                 || event.visibility != nil || event.labelSource != nil
+                || event.commandConfirmMessage != commandConfirmMessage
             else { return .unchanged }
             if let label = event.label {
                 self.label = label
@@ -346,6 +399,9 @@ public extension OpenHABWidget {
                     iconColor = iconcolor
                 }
             }
+            // Every event carries the message that applies now. The server leaves it out once no
+            // `confirmCmd` condition matches, so an absent message means no confirmation.
+            commandConfirmMessage = event.commandConfirmMessage
             if let visibility = event.visibility {
                 self.visibility = visibility
             }
@@ -414,7 +470,8 @@ extension OpenHABWidget {
             staticIcon: widget.staticIcon,
             unit: widget.unit,
             pattern: widget.pattern,
-            yAxisDecimalPattern: widget.yAxisDecimalPattern
+            yAxisDecimalPattern: widget.yAxisDecimalPattern,
+            commandConfirmMessage: widget.commandConfirmMessage
         )
     }
 }

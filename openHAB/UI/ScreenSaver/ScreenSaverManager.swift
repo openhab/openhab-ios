@@ -69,6 +69,11 @@ final class ScreenSaverManager: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(handleActivateNotification), name: .activateScreenSaver, object: nil)
     }
 
+    /// The rearmost normal window. Not the key window: that can be the saver's, or a video's in full screen.
+    static func mainWindow(among windows: [UIWindow]) -> UIWindow? {
+        windows.first { $0.windowLevel == .normal }
+    }
+
     func startMonitoring(window: UIWindow, configuration: ScreenSaverConfiguration = ScreenSaverConfiguration()) {
         self.configuration = configuration
         self.window = window
@@ -86,11 +91,6 @@ final class ScreenSaverManager: NSObject {
             let mainWindow = Self.mainWindow(among: windows) else { return }
         windows.forEach(trackTouches)
         startMonitoring(window: mainWindow, configuration: configuration)
-    }
-
-    /// The rearmost normal window. Not the key window: that can be the saver's, or a video's in full screen.
-    static func mainWindow(among windows: [UIWindow]) -> UIWindow? {
-        windows.first { $0.windowLevel == .normal }
     }
 
     /// The saver's own window already has a recognizer, which wakes it, see `showSaver()`.

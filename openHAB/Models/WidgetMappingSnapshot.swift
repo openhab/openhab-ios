@@ -137,6 +137,7 @@ struct WidgetMappingSnapshot: Sendable {
     let forceAsItem: Bool?
     let yAxisDecimalPattern: String?
     let preferredRowHeight: Double?
+    let commandConfirmMessage: String?
 
     init(widget: OpenHABWidget) {
         widgetId = widget.widgetId
@@ -179,6 +180,7 @@ struct WidgetMappingSnapshot: Sendable {
         forceAsItem = widget.forceAsItem
         yAxisDecimalPattern = widget.yAxisDecimalPattern
         preferredRowHeight = WidgetMappingSnapshot.preferredRowHeight(type: widget.type, label: widget.label, height: widget.height)
+        commandConfirmMessage = widget.commandConfirmMessage
     }
 
     init(widgetId: String,
@@ -228,6 +230,7 @@ struct WidgetMappingSnapshot: Sendable {
         forceAsItem = nil
         yAxisDecimalPattern = nil
         preferredRowHeight = nil
+        commandConfirmMessage = nil
     }
 }
 
@@ -532,7 +535,8 @@ extension SitemapRowInputMapper {
                 readOnly: button.readOnly,
                 stateless: button.stateless ?? false,
                 effectiveState: button.displayState.effectiveState,
-                itemName: button.item?.name
+                itemName: button.item?.name,
+                commandConfirmMessage: button.commandConfirmMessage
             )
         }
         let gridRows = typedButtons.map(\.row).max().map { $0 + 1 } ?? 1

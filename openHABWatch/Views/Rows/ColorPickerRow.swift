@@ -18,6 +18,7 @@ struct ColorPickerRow: View {
     let widget: OpenHABWidget
     let stateToken: String
     @Environment(AppSettings.self) var settings
+    @Environment(UserData.self) var pageData
     @State private var viewModel: WidgetRowViewModel
     @State private var commandSender = WidgetCommandDispatcher()
     var body: some View {
@@ -82,11 +83,17 @@ struct ColorPickerRow: View {
     }
 
     func upButtonPressed() {
-        commandSender.send("ON", for: widget, policy: .immediate)
+        sendConfirmed("ON")
     }
 
     func downButtonPressed() {
-        commandSender.send("OFF", for: widget, policy: .immediate)
+        sendConfirmed("OFF")
+    }
+
+    private func sendConfirmed(_ command: String) {
+        pageData.commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            commandSender.send(command, for: widget, policy: .immediate)
+        }
     }
 }
 

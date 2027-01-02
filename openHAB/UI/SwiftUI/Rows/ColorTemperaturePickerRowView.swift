@@ -87,7 +87,8 @@ private struct ColorTemperatureRowConfig {
 private func makeColorTemperatureRowContent(_ config: ColorTemperatureRowConfig) -> ColorTemperaturePickerRowContent {
     ColorTemperaturePickerRowContent(
         input: config.input,
-        iconInput: config.input.icon
+        iconInput: config.input.icon,
+        confirmer: config.viewModel.commandConfirmer
     ) { command, key in
         guard let itemName = config.input.itemName else { return }
         config.viewModel.sendCommand(
@@ -106,6 +107,8 @@ struct CustomSliderView: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    /// `false` leaves out the updates during a drag, so only the released value is reported.
+    var reportsWhileDragging = true
     let onEditingChanged: () -> Void
     let onDragStateChanged: (Bool) -> Void
 
@@ -142,7 +145,7 @@ struct CustomSliderView: View {
                                 let stepped = (raw / safeStep).rounded() * safeStep
                                 value = stepped.clamped(to: range)
                                 let now = Date()
-                                if now.timeIntervalSince(lastSendTime) > 0.2 {
+                                if reportsWhileDragging, now.timeIntervalSince(lastSendTime) > 0.2 {
                                     lastSendTime = now
                                     onEditingChanged()
                                 }
@@ -161,12 +164,16 @@ struct CustomSliderView: View {
 private struct ColorTemperaturePickerRowContent: View {
     let input: ColorTemperatureRowInput
     let iconInput: RowIconInput
+    let confirmer: CommandConfirmer
     let onSendCommand: (String, String) -> Void
     let onCancelPending: (String) -> Void
 
     @State private var selectedTemperature: Double = 2700 // Default warm white
     @State private var isDraggingSlider = false
     @State private var suppressNextServerSync = false
+    /// What a cancelled confirmation goes back to. The server's state is no substitute: it may
+    /// lag behind the last value sent, or not be a temperature at all.
+    @State private var temperatureBeforeDrag: Double = 2700
 
     private let logger = Logger(subsystem: "org.openhab", category: "ColorTemperaturePickerRowView")
 
@@ -229,10 +236,18 @@ private struct ColorTemperaturePickerRowContent: View {
                             value: $selectedTemperature,
                             range: temperatureRange,
                             step: 100,
+                            reportsWhileDragging: !displayState.needsConfirmation,
                             onEditingChanged: {
-                                sendTemperatureCommand()
+                                confirmer.run(
+                                    confirming: displayState.commandConfirmMessage,
+                                    onCancel: { selectedTemperature = temperatureBeforeDrag },
+                                    action: { sendTemperatureCommand() }
+                                )
                             },
                             onDragStateChanged: { isDragging in
+                                if isDragging {
+                                    temperatureBeforeDrag = selectedTemperature
+                                }
                                 isDraggingSlider = isDragging
                             }
                         )
@@ -251,12 +266,17 @@ private struct ColorTemperaturePickerRowContent: View {
             selectedTemperature = loadCurrentTemperature(state: displayState.effectiveState)
         }
         .onChange(of: displayState.effectiveState) { _, newState in
-            guard !isDraggingSlider else { return }
+            let serverTemperature = loadCurrentTemperature(state: newState)
+            guard !isDraggingSlider else {
+                temperatureBeforeDrag = serverTemperature
+                return
+            }
             if suppressNextServerSync {
                 suppressNextServerSync = false
                 return
             }
-            selectedTemperature = loadCurrentTemperature(state: newState)
+            selectedTemperature = serverTemperature
+            temperatureBeforeDrag = serverTemperature
         }
         .onDisappear {
             onCancelPending(input.colorTemperatureCommandKey)

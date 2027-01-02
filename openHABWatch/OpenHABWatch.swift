@@ -23,40 +23,57 @@ struct OpenHABWatch: App {
     @WKApplicationDelegateAdaptor var appDelegate: OpenHABWatchAppDelegate
     let userData = UserData.shared
 
+    @ViewBuilder
+    private var content: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["UITestCommandConfirmation"] != nil {
+            UITestCommandConfirmationView()
+        } else {
+            pages
+        }
+        #else
+        pages
+        #endif
+    }
+
+    private var pages: some View {
+        TabView {
+            SitemapPageView(viewModel: userData)
+                .tabItem {
+                    Label("Sitemap", systemSymbol: .circleFill)
+                }
+            PreferencesSwiftUIView()
+                .tabItem {
+                    Label("Preferences", systemSymbol: .circleFill)
+                }
+            LogsViewer()
+                .tabItem {
+                    Label("Debug", systemSymbol: .circleFill)
+                }
+        }
+        .tabViewStyle(.automatic)
+    }
+
     var body: some Scene {
         WindowGroup {
-            TabView {
-                SitemapPageView(viewModel: userData)
-                    .tabItem {
-                        Label("Sitemap", systemSymbol: .circleFill)
+            content
+                .environment(settings)
+                .task {
+                    #if DEBUG
+                    // The permission prompt would cover the screenshots
+                    let asksForNotifications = ProcessInfo.processInfo.environment["UITestWatchDemo"] == nil
+                    #else
+                    let asksForNotifications = true
+                    #endif
+                    if asksForNotifications {
+                        let center = UNUserNotificationCenter.current()
+                        _ = try? await center.requestAuthorization(
+                            options: [.alert, .sound, .badge]
+                        )
                     }
-                PreferencesSwiftUIView()
-                    .tabItem {
-                        Label("Preferences", systemSymbol: .circleFill)
-                    }
-                LogsViewer()
-                    .tabItem {
-                        Label("Debug", systemSymbol: .circleFill)
-                    }
-            }
-            .tabViewStyle(.automatic)
-            .environment(settings)
-            .task {
-                #if DEBUG
-                // The permission prompt would cover the screenshots
-                let asksForNotifications = ProcessInfo.processInfo.environment["UITestWatchDemo"] == nil
-                #else
-                let asksForNotifications = true
-                #endif
-                if asksForNotifications {
-                    let center = UNUserNotificationCenter.current()
-                    _ = try? await center.requestAuthorization(
-                        options: [.alert, .sound, .badge]
-                    )
+                    // Configure Kingfisher to use our app delegate for auth challenges
+                    ImageDownloader.default.authenticationChallengeResponder = appDelegate
                 }
-                // Configure Kingfisher to use our app delegate for auth challenges
-                ImageDownloader.default.authenticationChallengeResponder = appDelegate
-            }
         }
         WKNotificationScene(controller: NotificationController.self, category: "openHABNotification")
     }

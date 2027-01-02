@@ -17,6 +17,7 @@ import SwiftUI
 struct RollershutterRow: View {
     let widget: OpenHABWidget
     @Environment(AppSettings.self) var settings
+    @Environment(UserData.self) var pageData
     @State private var commandSender = WidgetCommandDispatcher()
 
     var body: some View {
@@ -30,21 +31,28 @@ struct RollershutterRow: View {
             HStack {
                 Spacer()
                 IconWithAction(systemSymbol: .arrowtriangleDownCircleFill, accessibilityLabel: "Move down") {
-                    commandSender.send("DOWN", for: widget, policy: .immediate)
+                    sendConfirmed("DOWN")
                 }
                 Spacer()
                 IconWithAction(systemSymbol: .stopCircleFill, accessibilityLabel: "Stop") {
+                    // Stopping never waits for an answer.
                     commandSender.send("STOP", for: widget, policy: .immediate)
                 }
                 Spacer()
                 IconWithAction(systemSymbol: .arrowtriangleUpCircleFill, accessibilityLabel: "Move up") {
-                    commandSender.send("UP", for: widget, policy: .immediate)
+                    sendConfirmed("UP")
                 }
                 Spacer()
             }
             .frame(height: 50)
         }
         .accessibilityLabel(widget.labelText)
+    }
+
+    private func sendConfirmed(_ command: String) {
+        pageData.commandConfirmer.run(confirming: widget.commandConfirmMessage) {
+            commandSender.send(command, for: widget, policy: .immediate)
+        }
     }
 }
 

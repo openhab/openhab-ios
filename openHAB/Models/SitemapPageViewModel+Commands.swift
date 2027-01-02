@@ -146,7 +146,7 @@ extension SitemapPageViewModel {
             handleCommandFailure(for: itemname, version: version, errorDescription: SitemapPageError.noActiveConnection.localizedDescription)
             return
         }
-        setCommandState(.sending, for: itemname)
+        commandWillBeSent(to: itemname)
         let deviceId = UIDevice.current.identifierForVendor?.uuidString
         let sourcePrefix = pageId.isEmpty ? nil : "org.openhab.ui.basic$\(defaultSitemap):\(pageId)"
         Task { [weak self] in
@@ -188,6 +188,11 @@ extension SitemapPageViewModel {
         }
     }
 
+    func commandWillBeSent(to itemname: String) {
+        setCommandState(.sending, for: itemname)
+        widgetsAwaitingUpdate[itemname] = widgetIds(showing: itemname, in: currentPage?.widgets ?? [])
+    }
+
     func handleCommandSuccess(for itemname: String, version: Int) {
         guard commandStateVersions[itemname] == version else { return }
         scheduleCommandStateReset(for: itemname, version: version, after: .milliseconds(450))
@@ -206,7 +211,23 @@ extension SitemapPageViewModel {
             try? await Task.sleep(for: delay)
             guard let self else { return }
             guard commandStateVersions[itemname] == version else { return }
+            // The rows drop the sent value soon after the command is idle, so they need the
+            // server's by then, even if it sent no event for it.
+            if let missing = widgetsAwaitingUpdate.removeValue(forKey: itemname), !missing.isEmpty {
+                await refreshPage()
+                guard commandStateVersions[itemname] == version else { return }
+            }
             setCommandState(.idle, for: itemname)
+        }
+    }
+
+    /// Charts are left out: the server sends no events for those that refresh by themselves.
+    private func widgetIds(showing itemname: String, in widgets: [OpenHABWidget]) -> Set<String> {
+        widgets.reduce(into: []) { ids, widget in
+            if widget.item?.name == itemname, widget.type != .chart {
+                ids.insert(widget.widgetId)
+            }
+            ids.formUnion(widgetIds(showing: itemname, in: widget.widgets))
         }
     }
 
@@ -215,6 +236,8 @@ extension SitemapPageViewModel {
         sliderOverrideResetTasks[itemname] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: delay)
             guard let self else { return }
+            // Includes the page refresh for a missing event, which can bring the server's value.
+            await commandStateResetTasks[itemname]?.value
             guard commandStateVersions[itemname] == version else { return }
             clearSliderOverride(for: itemname)
         }

@@ -166,6 +166,8 @@ struct SitemapPageView: View {
         .refreshable {
             await viewModel.refreshUrl(force: true)
         }
+        .environment(viewModel)
+        .commandConfirmationAlert(viewModel.commandConfirmer)
     }
 
     init(viewModel: UserData, isRoot: Bool = true) {

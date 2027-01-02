@@ -63,6 +63,7 @@ struct SitemapPageView: View {
                         .ohTextToken(.secondary)
                 }
             })
+            .commandConfirmationAlert(viewModel.commandConfirmer)
     }
 
     @ViewBuilder

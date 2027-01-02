@@ -38,7 +38,11 @@ private func makeRollershutterRowContent(_ config: RollershutterRowConfig) -> Ro
         triggerDownFeedback: config.triggerDownFeedback
     ) { command in
         guard let itemName = config.input.itemName else { return }
-        config.viewModel.sendCommand(command.rawValue, for: itemName)
+        // Stopping never waits for an answer.
+        let message = command == .stop ? nil : config.input.displayState.commandConfirmMessage
+        config.viewModel.commandConfirmer.run(confirming: message) {
+            config.viewModel.sendCommand(command.rawValue, for: itemName)
+        }
     }
 }
 

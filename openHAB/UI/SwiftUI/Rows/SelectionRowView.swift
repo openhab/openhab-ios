@@ -19,10 +19,14 @@ private struct SelectionRowContent: View {
     let input: SelectionRowInput
     let widgetVersion: Int
     let interactionState: RowInteractionState
+    let confirmer: CommandConfirmer
     let onSelect: (String) -> Void
 
     private let logger = Logger(subsystem: "org.openhab", category: "SelectionRowView")
 
+    /// The choice while the user is asked to confirm it. Kept apart from the optimistic value, which
+    /// a server update or the timer of an earlier command can clear while the question is open.
+    @State private var commandInQuestion: String?
     @State private var optimisticCommand: String?
     @State private var optimisticBaseState: String?
     @State private var optimisticWidgetId: String?
@@ -40,6 +44,7 @@ private struct SelectionRowContent: View {
             clearOptimisticSelection()
         }
         .onChange(of: input.widgetId) {
+            commandInQuestion = nil
             clearOptimisticSelection()
         }
         .onChange(of: widgetVersion) {
@@ -91,16 +96,15 @@ private struct SelectionRowContent: View {
                     let isSelected = displayedCommand == mapping.command
                     Button {
                         logger.info("Selection changed to: \(mapping.label)")
-                        withTransaction(Transaction(animation: nil)) {
-                            optimisticCommand = mapping.command
-                            optimisticBaseState = input.displayState.effectiveState
-                            optimisticWidgetId = input.widgetId
-                            optimisticStartVersion = widgetVersion
-                        }
-                        onSelect(mapping.command)
-                        // Revert is driven by interactionState transitions (see onChange), not a tap-time timer.
-                        revertTask?.cancel()
-                        revertTask = nil
+                        commandInQuestion = mapping.command
+                        confirmer.run(
+                            confirming: input.displayState.commandConfirmMessage,
+                            onCancel: { commandInQuestion = nil },
+                            action: {
+                                select(mapping)
+                                commandInQuestion = nil
+                            }
+                        )
                     } label: {
                         if isSelected {
                             Label(mapping.label, systemSymbol: .checkmark)
@@ -144,7 +148,23 @@ private struct SelectionRowContent: View {
         .contentShape(Rectangle())
     }
 
+    private func select(_ mapping: OpenHABWidgetMapping) {
+        withTransaction(Transaction(animation: nil)) {
+            optimisticCommand = mapping.command
+            optimisticBaseState = input.displayState.effectiveState
+            optimisticWidgetId = input.widgetId
+            optimisticStartVersion = widgetVersion
+        }
+        onSelect(mapping.command)
+        // Revert is driven by interactionState transitions (see onChange), not a tap-time timer.
+        revertTask?.cancel()
+        revertTask = nil
+    }
+
     private func effectiveCommand(displayState: WidgetDisplayState) -> String {
+        if let commandInQuestion {
+            return commandInQuestion
+        }
         if optimisticWidgetId == displayState.widgetId, let optimisticCommand {
             return optimisticCommand
         }
@@ -200,7 +220,8 @@ struct SelectionRowView: View {
         SelectionRowContent(
             input: input,
             widgetVersion: viewModel.widgetUpdateVersion(for: input.widgetId),
-            interactionState: viewModel.rowInteractionState(for: input.itemName)
+            interactionState: viewModel.rowInteractionState(for: input.itemName),
+            confirmer: viewModel.commandConfirmer
         ) { command in
             guard let itemName = input.itemName else { return }
             viewModel.sendCommand(command, for: itemName)

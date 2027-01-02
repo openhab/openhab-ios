@@ -19,6 +19,7 @@ struct SetpointRow: View {
     let widget: OpenHABWidget
     let stateToken: String
     @Environment(AppSettings.self) var settings
+    @Environment(UserData.self) var pageData
     private let setpointService = SetPointService()
     private let logger = Logger(subsystem: "org.openhab.watch", category: "SetpointRow")
     @State private var viewModel: WidgetRowViewModel
@@ -117,6 +118,16 @@ struct SetpointRow: View {
             return
         }
 
+        let change = SetpointDisplayFormatter.changeText(
+            from: currentValue,
+            to: limitedNewValue,
+            state: stateToken,
+            labelValue: viewModel.labelValue,
+            step: viewModel.step,
+            unit: widget.unit ?? viewModel.numberState?.unit,
+            numberPattern: widget.pattern.isNilOrEmpty ? widget.item?.stateDescription?.numberPattern : widget.pattern,
+            locale: SetpointDisplayFormatter.dotDecimalLocale
+        )
         localValue = limitedNewValue
         let numberState = NumberState(
             value: limitedNewValue,
@@ -125,7 +136,12 @@ struct SetpointRow: View {
         )
 
         logger.info("Setpoint \(isDecreasing ? "decreased" : "increased") to \(numberState.description)")
-        commandSender.send(numberState, for: widget)
+        pageData.commandConfirmer.run(
+            confirming: widget.commandConfirmMessage,
+            detail: change,
+            onCancel: { localValue = nil },
+            action: { commandSender.send(numberState, for: widget) }
+        )
     }
 
     func decreaseValue() {

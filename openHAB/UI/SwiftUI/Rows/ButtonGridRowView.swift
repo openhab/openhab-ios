@@ -16,17 +16,19 @@ import SwiftUI
 
 private struct ButtonGridRowConfig {
     let input: ButtonGridRowInput
+    let confirmer: CommandConfirmer
     let onSendCommand: (String, String?, WidgetCommandPolicy, WidgetCommandPhase) -> Void
 }
 
 @MainActor
 private func makeButtonGridRowContent(_ config: ButtonGridRowConfig) -> ButtonGridRowContent {
-    ButtonGridRowContent(input: config.input, onSendCommand: config.onSendCommand)
+    ButtonGridRowContent(input: config.input, confirmer: config.confirmer, onSendCommand: config.onSendCommand)
 }
 
 private struct ButtonGridButton: View {
     let button: ButtonGridRowInput.ButtonInput
     let parentItemName: String?
+    let confirmer: CommandConfirmer
     let onSendCommand: (String, String?, WidgetCommandPolicy, WidgetCommandPhase) -> Void
 
     @State private var isPressed = false
@@ -70,7 +72,8 @@ private struct ButtonGridButton: View {
             .scaleEffect(isPressed ? 0.95 : 1.0)
         }
         .buttonStyle(PlainButtonStyle())
-        .disabled(button.readOnly)
+        .disabled(button.readOnly || button.isPressReleaseBlocked)
+        .opacity(button.isPressReleaseBlocked ? 0.4 : 1)
         .sensoryHeavyFeedbackIfAvailable(trigger: triggerFeedback)
         .onPressGesture(
             onPress: {
@@ -96,11 +99,13 @@ private struct ButtonGridButton: View {
     private func handleButtonPress() {
         guard !button.command.isEmpty else { return }
         logger.info("Sending command: \(button.command)")
-        onSendCommand(button.command, resolveItemName(), .immediate, .change)
+        confirmer.run(confirming: button.commandConfirmMessage) {
+            onSendCommand(button.command, resolveItemName(), .immediate, .change)
+        }
     }
 
     private func handleTouchDown() {
-        guard !isPressed else { return }
+        guard !isPressed, !button.isPressReleaseBlocked else { return }
         isPressed = true
         if hasPressRelease, !button.command.isEmpty {
             triggerFeedback.toggle()
@@ -144,6 +149,7 @@ private struct PressGestureModifier: ViewModifier {
 
 private struct ButtonGridRowContent: View {
     let input: ButtonGridRowInput
+    let confirmer: CommandConfirmer
     let onSendCommand: (String, String?, WidgetCommandPolicy, WidgetCommandPhase) -> Void
 
     var body: some View {
@@ -168,6 +174,7 @@ private struct ButtonGridRowContent: View {
                                 ButtonGridButton(
                                     button: button,
                                     parentItemName: input.parentItemName,
+                                    confirmer: confirmer,
                                     onSendCommand: onSendCommand
                                 )
                                 .id("\(input.widgetId)-\(button.id)")
@@ -197,7 +204,8 @@ struct ButtonGridRowView: View {
     var body: some View {
         makeButtonGridRowContent(
             ButtonGridRowConfig(
-                input: input
+                input: input,
+                confirmer: viewModel.commandConfirmer
             ) { command, itemName, policy, phase in
                 guard let itemName, !itemName.isEmpty else { return }
                 viewModel.sendCommand(

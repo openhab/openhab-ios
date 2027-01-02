@@ -229,6 +229,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				AdministrationAccessUITests.swift,
+				CommandConfirmationUITests.swift,
 				HiddenBarsUITests.swift,
 				MainUILayoutUITests.swift,
 				NotificationInteractionUITests.swift,

@@ -33,6 +33,8 @@ final class UserData {
     var showCertificateAlert = false
     var certificateErrorDescription = ""
     var isLoadingSitemap = false
+    /// Holds the commands the page's alert asks about. Rows send through it.
+    let commandConfirmer = CommandConfirmer()
 
     // Cache last successful widgets to prevent empty state during reconnections
     private var cachedWidgets: [OpenHABWidget] = []
@@ -497,47 +499,8 @@ final class UserData {
             if let existingWidget = existingWidgetsMap[newWidget.widgetId] {
                 // Update existing widget's properties in place — this triggers
                 // per-row re-renders via @ObservedObject without rebuilding the list
-                existingWidget.label = newWidget.label
-                existingWidget.type = newWidget.type
-                existingWidget.icon = newWidget.icon
-                existingWidget.state = newWidget.state
-                existingWidget.text = newWidget.text
-                existingWidget.inputHint = newWidget.inputHint
-                existingWidget.encoding = newWidget.encoding
-                existingWidget.isLeaf = newWidget.isLeaf
-                existingWidget.item = newWidget.item
-                existingWidget.iconColor = newWidget.iconColor
-                existingWidget.labelcolor = newWidget.labelcolor
-                existingWidget.valuecolor = newWidget.valuecolor
-                existingWidget.url = newWidget.url
-                existingWidget.period = newWidget.period
-                existingWidget.service = newWidget.service
-                existingWidget.legend = newWidget.legend
-                existingWidget.refresh = newWidget.refresh
-                existingWidget.height = newWidget.height
-                existingWidget.forceAsItem = newWidget.forceAsItem
-                existingWidget.minValue = newWidget.minValue
-                existingWidget.maxValue = newWidget.maxValue
-                existingWidget.step = newWidget.step
-                existingWidget.pattern = newWidget.pattern
-                existingWidget.unit = newWidget.unit
-                existingWidget.switchSupport = newWidget.switchSupport
-                existingWidget.mappings = newWidget.mappings
-                // Keep the widgets on screen as the children, so an event applied through the
-                // parent reaches them.
-                existingWidget.widgets = newWidget.widgets.map { existingWidgetsMap[$0.widgetId] ?? $0 }
-                existingWidget.linkedPage = newWidget.linkedPage
                 visibilityChanged = visibilityChanged || existingWidget.visibility != newWidget.visibility
-                existingWidget.visibility = newWidget.visibility
-                existingWidget.staticIcon = newWidget.staticIcon
-                existingWidget.labelSource = newWidget.labelSource
-                existingWidget.releaseOnly = newWidget.releaseOnly
-                existingWidget.row = newWidget.row
-                existingWidget.column = newWidget.column
-                existingWidget.releaseCommand = newWidget.releaseCommand
-                existingWidget.command = newWidget.command
-                existingWidget.stateless = newWidget.stateless
-                existingWidget.yAxisDecimalPattern = newWidget.yAxisDecimalPattern
+                existingWidget.update(from: newWidget, keeping: existingWidgetsMap)
             }
         }
 

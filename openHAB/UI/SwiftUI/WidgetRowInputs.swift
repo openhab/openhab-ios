@@ -282,6 +282,13 @@ struct ButtonGridRowInput: Equatable, RowWithIconInput {
         let stateless: Bool
         let effectiveState: String
         let itemName: String?
+        let commandConfirmMessage: String?
+
+        /// Press and release cannot be confirmed: the alert would interrupt the press. Such a button
+        /// does nothing while it has a confirmation message, like in BasicUI.
+        var isPressReleaseBlocked: Bool {
+            !commandConfirmMessage.isNilOrEmpty && !releaseCommand.isNilOrEmpty
+        }
     }
 
     let widgetId: String
@@ -314,7 +321,8 @@ struct ButtonGridRowInput: Equatable, RowWithIconInput {
                 readOnly: button.readOnly,
                 stateless: button.stateless ?? false,
                 effectiveState: button.displayState.effectiveState,
-                itemName: button.item?.name
+                itemName: button.item?.name,
+                commandConfirmMessage: button.commandConfirmMessage
             )
         }
         let gridRows = typedButtons.map(\.row).max().map { $0 + 1 } ?? 1
@@ -633,6 +641,8 @@ struct SliderRowInput: Equatable, RowWithIconInput {
     }
 
     func sendsUpdatesDuringMove(realTimeSliders: Bool) -> Bool {
+        // With a confirmation only the released value is sent, after asking once.
+        guard !displayState.needsConfirmation else { return false }
         if liveUpdatesFollowPreference {
             return realTimeSliders && shouldSendUpdatesDuringMove
         }
