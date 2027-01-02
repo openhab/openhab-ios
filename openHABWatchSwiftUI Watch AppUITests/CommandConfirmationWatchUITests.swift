@@ -49,17 +49,30 @@ final class CommandConfirmationWatchUITests: XCTestCase {
         XCTAssertEqual(sent, "ON")
     }
 
-    func testColorWheelClosesWhenCancelled() {
+    func testColorWheelAsksOnDone() {
         let color = app.buttons["Select color"]
+        let done = app.buttons["Done"]
         scrollTo(color)
         color.tap()
-        answer("Cancel")
+        XCTAssertTrue(done.waitForExistence(timeout: 4), "The wheel opens without a question")
+        done.tap()
+        XCTAssertFalse(app.staticTexts["Really?"].waitForExistence(timeout: 1), "Nothing changed")
         XCTAssertTrue(color.waitForExistence(timeout: 4))
-        XCTAssertTrue(color.isHittable)
 
-        color.tap()
-        answer("Confirm")
-        XCTAssertFalse(color.isHittable, "The wheel stays open")
+        for button in ["Cancel", "Confirm"] {
+            color.tap()
+            XCTAssertTrue(done.waitForExistence(timeout: 4))
+            dragColorHandle()
+            XCTAssertFalse(app.staticTexts["Really?"].waitForExistence(timeout: 1), "A new color must not ask before Done")
+            done.tap()
+            answer(button)
+            XCTAssertTrue(app.staticTexts["UITestSentCommands"].waitForExistence(timeout: 4), "The wheel closes")
+            if button == "Cancel" {
+                XCTAssertEqual(sent, "none")
+            }
+        }
+        XCTAssertEqual(sent.split(separator: " ").count, 1, "Got '\(sent)'")
+        XCTAssertEqual(sent.split(separator: ",").count, 3, "Got '\(sent)'")
     }
 
     func testPushedSelectionAsksAndSends() {
@@ -87,6 +100,18 @@ final class CommandConfirmationWatchUITests: XCTestCase {
         XCTAssertEqual(sent, "B")
     }
 
+    func testSetpointShowsOldAndNewValue() {
+        let increase = app.buttons["Increase Heating"]
+        scrollTo(increase)
+        increase.tap()
+        let message = "Really?\n20.0 °C → 20.5 °C"
+        answer("Cancel", message: message)
+        XCTAssertEqual(sent, "none")
+        increase.tap()
+        answer("Confirm", message: message)
+        XCTAssertEqual(sent, "20.5 °C")
+    }
+
     func testStopDoesNotAsk() {
         let stop = app.buttons["stop.circle.fill"]
         scrollTo(stop)
@@ -100,15 +125,24 @@ final class CommandConfirmationWatchUITests: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
     }
 
+    /// The handle is no element of its own; `colorHandle` marks it.
+    private func dragColorHandle() {
+        let handle = app.descendants(matching: .any)["colorHandle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 4))
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: center)
+    }
+
     private func scrollTo(_ element: XCUIElement) {
         for _ in 0 ..< 5 where !element.isHittable {
             app.swipeUp(velocity: .slow)
         }
     }
 
-    private func answer(_ button: String) {
-        XCTAssertTrue(app.staticTexts["Really?"].waitForExistence(timeout: 4), "Expected a question")
+    private func answer(_ button: String, message: String = "Really?") {
+        XCTAssertTrue(app.staticTexts[message].waitForExistence(timeout: 4), "Expected a question")
         app.buttons[button].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Really?"].waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts[message].waitForNonExistence(timeout: 4))
     }
 }

@@ -52,7 +52,8 @@ struct UITestCommandConfirmationView: View {
                 selectedState: "ONE"
             ),
             PreviewWidgetFactory.rollershutter(label: "Blinds"),
-            PreviewWidgetFactory.selection(label: "Preset", options: [("A", "A"), ("B", "B")])
+            PreviewWidgetFactory.selection(label: "Preset", options: [("A", "A"), ("B", "B")]),
+            PreviewWidgetFactory.setpoint(label: "Heating", value: 20, step: 0.5, unit: "°C")
         ]
         for (index, widget) in widgets.enumerated() {
             widget.widgetId = "confirm-\(index)"

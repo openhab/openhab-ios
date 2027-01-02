@@ -48,4 +48,34 @@ public enum SetpointDisplayFormatter {
         }
         return fallback
     }
+
+    /// The old and the new value for a confirmation, such as "20.0 °C → 20.5 °C". Both are formatted
+    /// the same way, since the server may use another locale for the label.
+    ///
+    /// A `state` that is no number, such as `NULL`, has no old value, so its label is shown instead.
+    public static func changeText(from oldValue: Double, // swiftlint:disable:this function_parameter_count
+                                  to newValue: Double,
+                                  state: String,
+                                  labelValue: String?,
+                                  step: Double,
+                                  unit: String?,
+                                  numberPattern: String?,
+                                  locale: Locale) -> String {
+        func formatted(_ value: Double) -> String {
+            text(
+                labelValue: nil,
+                localValue: value,
+                serverValue: value,
+                minValue: value,
+                step: step,
+                unit: unit,
+                numberPattern: numberPattern,
+                locale: locale
+            )
+        }
+
+        let hasOldValue = state.split(separator: " ").first.flatMap { Double($0) }?.isFinite ?? false
+        let label = labelValue.isNilOrEmpty ? "-" : labelValue.orEmpty
+        return "\(hasOldValue ? formatted(oldValue) : label) → \(formatted(newValue))"
+    }
 }

@@ -118,6 +118,16 @@ struct SetpointRow: View {
             return
         }
 
+        let change = SetpointDisplayFormatter.changeText(
+            from: currentValue,
+            to: limitedNewValue,
+            state: stateToken,
+            labelValue: viewModel.labelValue,
+            step: viewModel.step,
+            unit: widget.unit ?? viewModel.numberState?.unit,
+            numberPattern: widget.pattern.isNilOrEmpty ? widget.item?.stateDescription?.numberPattern : widget.pattern,
+            locale: SetpointDisplayFormatter.dotDecimalLocale
+        )
         localValue = limitedNewValue
         let numberState = NumberState(
             value: limitedNewValue,
@@ -128,6 +138,7 @@ struct SetpointRow: View {
         logger.info("Setpoint \(isDecreasing ? "decreased" : "increased") to \(numberState.description)")
         pageData.commandConfirmer.run(
             confirming: widget.commandConfirmMessage,
+            detail: change,
             onCancel: { localValue = nil },
             action: { commandSender.send(numberState, for: widget) }
         )

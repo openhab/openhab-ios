@@ -37,6 +37,22 @@ struct CommandConfirmerTests {
         #expect(!confirmer.isPresented)
     }
 
+    @Test
+    func showsTheDetailBelowTheMessage() {
+        let confirmer = CommandConfirmer()
+        confirmer.run(confirming: "Sure?", detail: "20 → 21") {}
+        #expect(confirmer.request?.message == "Sure?\n20 → 21")
+    }
+
+    @Test
+    func detailAloneDoesNotAsk() {
+        let confirmer = CommandConfirmer()
+        var runs = 0
+        confirmer.run(confirming: nil, detail: "20 → 21") { runs += 1 }
+        #expect(runs == 1)
+        #expect(!confirmer.isPresented)
+    }
+
     /// The alert may close its binding before the button's action runs.
     @Test
     func confirmsAfterTheAlertClosed() throws {

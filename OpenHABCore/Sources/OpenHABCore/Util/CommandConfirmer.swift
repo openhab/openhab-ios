@@ -44,8 +44,10 @@ public final class CommandConfirmer {
 
     /// - Parameters:
     ///   - message: The widget's `commandConfirmMessage`; `nil` or empty runs `action` right away.
+    ///   - detail: Shown on a line below `message`, such as the old and the new value.
     ///   - onCancel: Puts back what the control showed before.
     public func run(confirming message: String?,
+                    detail: String? = nil,
                     onCancel: @escaping () -> Void = {},
                     action: @escaping () -> Void) {
         guard let message, !message.isEmpty else {
@@ -58,7 +60,8 @@ public final class CommandConfirmer {
             onCancel()
             return
         }
-        request = Request(message: message, onConfirm: action, onCancel: onCancel)
+        let fullMessage = [message, detail].compactMap(\.self).joined(separator: "\n")
+        request = Request(message: fullMessage, onConfirm: action, onCancel: onCancel)
     }
 
     public func confirm(_ request: Request) {

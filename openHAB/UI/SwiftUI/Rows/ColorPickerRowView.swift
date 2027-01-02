@@ -349,6 +349,11 @@ private struct ColorPickerRowContent: View {
     @State private var lastImmediateSendAt: Date = .distantPast
     @State private var isEditingColor = false
     @State private var isPresentingColorWheel = false
+    /// Whether the wheel was closed with Done, not by swiping it away, and its color needs a confirmation.
+    @State private var asksAfterWheelCloses = false
+    /// What a cancelled confirmation goes back to. Set from opening the wheel until the question is
+    /// answered, and follows the server meanwhile.
+    @State private var colorBeforeWheel: HSBSelection?
     @State private var suppressNextColorSync = false
     @State private var triggerFeedback = false
 
@@ -383,10 +388,8 @@ private struct ColorPickerRowContent: View {
 
                 Button {
                     triggerFeedback.toggle()
-                    // Asked once, before the wheel opens: its drags send many commands.
-                    confirmer.run(confirming: displayState.commandConfirmMessage) {
-                        isPresentingColorWheel = true
-                    }
+                    colorBeforeWheel = selection
+                    isPresentingColorWheel = true
                 } label: {
                     Circle()
                         .fill(selection.color)
@@ -424,13 +427,18 @@ private struct ColorPickerRowContent: View {
             applyServerState(displayState.effectiveState)
         }
         .onChange(of: displayState.effectiveState) { _, newState in
+            guard colorBeforeWheel == nil else {
+                colorBeforeWheel = parseSelection(from: newState) ?? colorBeforeWheel
+                return
+            }
             guard !isEditingColor, !isPresentingColorWheel else { return }
             applyServerState(newState)
         }
         .onChange(of: selection) {
             sendColorCommand()
         }
-        .sheet(isPresented: $isPresentingColorWheel) {
+        // The page's alert cannot show over the sheet, so the question waits until it has closed.
+        .sheet(isPresented: $isPresentingColorWheel, onDismiss: colorWheelClosed) {
             ColorWheelSheetView(
                 selection: $selection,
                 isEnabled: !input.readOnly,
@@ -462,6 +470,8 @@ private struct ColorPickerRowContent: View {
             suppressNextColorSync = false
             return
         }
+        // Sent after Done and the confirmation instead.
+        guard !input.displayState.needsConfirmation else { return }
 
         let command = selection.openHABCommand
         logger.info("Sending color command: \(command)")
@@ -503,7 +513,7 @@ private struct ColorPickerRowContent: View {
 
     private func handleSliderEditingChanged(_ isEditing: Bool) {
         isEditingColor = isEditing
-        if !isEditing {
+        if !isEditing, !input.displayState.needsConfirmation {
             onSendImmediate(selection.openHABCommand)
         }
     }
@@ -511,7 +521,41 @@ private struct ColorPickerRowContent: View {
     private func dismissColorWheel() {
         isEditingColor = false
         isPresentingColorWheel = false
+        guard !input.displayState.needsConfirmation else {
+            asksAfterWheelCloses = true
+            return
+        }
         onSendImmediate(selection.openHABCommand)
+    }
+
+    private func colorWheelClosed() {
+        let isDone = asksAfterWheelCloses
+        asksAfterWheelCloses = false
+        isEditingColor = false
+        guard isDone || input.displayState.needsConfirmation else {
+            colorBeforeWheel = nil
+            return
+        }
+        let command = selection.openHABCommand
+        guard isDone, command != colorBeforeWheel?.openHABCommand else {
+            restoreColorBeforeWheel()
+            return
+        }
+        confirmer.run(
+            confirming: input.displayState.commandConfirmMessage,
+            onCancel: restoreColorBeforeWheel
+        ) {
+            colorBeforeWheel = nil
+            onSendImmediate(command)
+        }
+    }
+
+    private func restoreColorBeforeWheel() {
+        guard let previous = colorBeforeWheel else { return }
+        colorBeforeWheel = nil
+        guard previous != selection else { return }
+        suppressNextColorSync = true
+        selection = previous
     }
 }
 

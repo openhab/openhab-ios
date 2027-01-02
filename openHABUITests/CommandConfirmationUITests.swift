@@ -75,11 +75,11 @@ final class CommandConfirmationUITests: XCTestCase {
     func testSetpointAsks() {
         let plus = app.buttons.matching(NSPredicate(format: "identifier == 'plus.circle' OR label == 'Add'")).firstMatch
         plus.tap()
-        answer("setpoint", with: "Cancel")
+        answer("setpoint", with: "Cancel", detail: "20 °C → 21 °C")
         XCTAssertEqual(sent, "none")
         plus.tap()
-        answer("setpoint", with: "Confirm")
-        waitForSent("setpoint=21")
+        answer("setpoint", with: "Confirm", detail: "20 °C → 21 °C")
+        waitForSent("setpoint=21 °C")
     }
 
     func testSliderAsksOnceOnReleaseAndGoesBack() {
@@ -171,14 +171,52 @@ final class CommandConfirmationUITests: XCTestCase {
         XCTAssertTrue(selected("Scene B").waitForExistence(timeout: 4))
     }
 
-    func testColorWheelOpensOnlyAfterConfirming() {
-        app.buttons["Choose color"].tap()
-        answer("color", with: "Cancel")
-        XCTAssertFalse(app.buttons["Done"].exists)
+    func testColorWheelAsksOnDone() {
+        let color = app.buttons["Choose color"]
+        let before = color.value as? String
+        func pickColor() {
+            color.tap()
+            let wheel = app.descendants(matching: .any)["Color wheel"]
+            XCTAssertTrue(wheel.waitForExistence(timeout: 4), "The wheel opens without a question")
+            wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+            XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 1), "A new color must not ask before Done")
+        }
 
-        app.buttons["Choose color"].tap()
+        pickColor()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.alerts["Confirm"].waitForExistence(timeout: 4))
+        XCTAssertEqual(sent, "none", "Nothing may be sent before the answer")
+        answer("color", with: "Cancel")
+        waitUntil("the old color is back") { color.value as? String == before }
+        XCTAssertEqual(sent, "none")
+
+        pickColor()
+        app.buttons["Done"].tap()
         answer("color", with: "Confirm")
+        waitUntil("a color is sent, got '\(sent)'") { self.sent.hasPrefix("color=") }
+        XCTAssertNotEqual(color.value as? String, before)
+    }
+
+    func testColorWheelDoesNotAskWithoutAChangeOrDone() {
+        let color = app.buttons["Choose color"]
+        let before = color.value as? String
+        color.tap()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 4))
+        app.buttons["Done"].tap()
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
+
+        color.tap()
+        let wheel = app.descendants(matching: .any)["Color wheel"]
+        XCTAssertTrue(wheel.waitForExistence(timeout: 4))
+        wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        // Swiping the bar itself is too short to close the sheet.
+        let bar = app.navigationBars["Color"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+        bar.press(forDuration: 0.1, thenDragTo: bottom, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(wheel.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertEqual(color.value as? String, before)
+        XCTAssertEqual(sent, "none")
     }
 
     func testHoldingBrightnessIsATapWhenConfirming() {
@@ -242,10 +280,11 @@ final class CommandConfirmationUITests: XCTestCase {
         (inner.exists ? inner : toggle).press(forDuration: 0.2)
     }
 
-    private func answer(_ widget: String, with button: String) {
+    private func answer(_ widget: String, with button: String, detail: String? = nil) {
+        let message = ["Really change \(widget)?", detail].compactMap(\.self).joined(separator: "\n")
         let alert = app.alerts["Confirm"]
         XCTAssertTrue(alert.waitForExistence(timeout: 4), "Expected a question for \(widget)")
-        XCTAssertTrue(alert.staticTexts["Really change \(widget)?"].exists)
+        XCTAssertTrue(alert.staticTexts[message].exists, alert.debugDescription)
         alert.buttons[button].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 4))
     }

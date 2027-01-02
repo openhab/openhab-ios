@@ -71,6 +71,9 @@ struct UITestCommandConfirmationView: View {
         let slider = makeWidget("slider", type: .slider, itemType: "Dimmer", state: "20")
         slider.label = "slider [20 %]"
 
+        let setpoint = makeWidget("setpoint", type: .setpoint, itemType: "Number:Temperature", state: "20 °C")
+        setpoint.unit = "°C"
+
         let temperature = makeWidget("temperature", type: .colortemperaturepicker, itemType: "Number", state: "4000")
         temperature.minValue = 2000
         temperature.maxValue = 6500
@@ -83,7 +86,7 @@ struct UITestCommandConfirmationView: View {
 
         return [
             makeWidget("switch", type: .switchWidget, itemType: "Switch", state: "OFF"),
-            makeWidget("setpoint", type: .setpoint, itemType: "Number", state: "20"),
+            setpoint,
             slider,
             makeWidget("color", type: .colorpicker, itemType: "Color", state: "120,100,100"),
             makeWidget("shutter", type: .switchWidget, itemType: "Rollershutter", state: "0"),
