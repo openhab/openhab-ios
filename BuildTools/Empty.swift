@@ -8,3 +8,5 @@
 // http://www.eclipse.org/legal/epl-2.0
 //
 // SPDX-License-Identifier: EPL-2.0
+
+// Intentionally empty: the BuildTools package needs a source file.
