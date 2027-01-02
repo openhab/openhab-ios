@@ -20,6 +20,7 @@ struct AppSettingsView: View, SettingsSheetView {
         var hideStatusBar = false
         var hideNavigationBar = false
         var showSearchField = true
+        var maximumSitemapColumns = ApplicationPreferences.sitemapColumnsLimit
     }
 
     @State var current = AppSettingsSnapshot()
@@ -41,6 +42,22 @@ struct AppSettingsView: View, SettingsSheetView {
             Section(header: Text("User Interface")) {
                 Toggle("Hide Status Bar", isOn: $current.hideStatusBar)
                 Toggle("Show Search Field in Sitemaps", isOn: $current.showSearchField)
+            }
+
+            // Own section so the footer explanation visibly belongs to this stepper only
+            Section(
+                footer: Text("On wide screens, sitemaps arrange their entries in several columns. This limits how many columns they use.")
+            ) {
+                // The stepper disables its plus button at the limit, which shows that it ends there.
+                Stepper(
+                    value: $current.maximumSitemapColumns,
+                    in: 1 ... ApplicationPreferences.sitemapColumnsLimit
+                ) {
+                    LabeledContent("Maximum Columns in Sitemaps") {
+                        Text(current.maximumSitemapColumns, format: .number)
+                    }
+                }
+                .accessibilityIdentifier("MaximumSitemapColumnsStepper")
             }
 
             // Own section so the footer explanation visibly belongs to this toggle only
@@ -105,9 +122,11 @@ struct AppSettingsView: View, SettingsSheetView {
         await Preferences.shared.setHideNavigationBar(current.hideNavigationBar)
         HideNavigationBarSystemSetting.write(current.hideNavigationBar)
         let showSearchField = current.showSearchField
+        let maximumSitemapColumns = current.maximumSitemapColumns
         let sitemapDiagnosticsLogging = settingsSitemapDiagnosticsLogging
         await Preferences.shared.modifyApplicationPreferences { prefs in
             prefs.showSearchField = showSearchField
+            prefs.maximumSitemapColumns = maximumSitemapColumns
             prefs.sitemapDiagnosticsLogging = sitemapDiagnosticsLogging
         }
     }
@@ -120,7 +139,9 @@ extension AppSettingsView.AppSettingsSnapshot {
         sendCrashReports = await preferences.sendCrashReports
         hideStatusBar = await preferences.hideStatusBar
         hideNavigationBar = await preferences.hideNavigationBar
-        showSearchField = await (preferences.applicationPreferences).showSearchField
+        let applicationPreferences = await preferences.applicationPreferences
+        showSearchField = applicationPreferences.showSearchField
+        maximumSitemapColumns = applicationPreferences.maximumSitemapColumns
     }
 }
 

@@ -9,28 +9,34 @@
 //
 // SPDX-License-Identifier: EPL-2.0
 
+import OpenHABCore
 import SwiftUI
 
 enum SitemapPresentationPolicy {
     static let threeColumnMinimumWidth: CGFloat = 340
-    static let maximumColumnCount = 3
+    static let maximumColumnCount = ApplicationPreferences.sitemapColumnsLimit
     static let gridSpacing: CGFloat = 8
     static let gridHorizontalPadding: CGFloat = 16
     static let gridVerticalPadding: CGFloat = 8
     static let regularGridCellHeight: CGFloat = 72
     static let gridFrameSeparatorHeight: CGFloat = 0.5
 
-    static func columnCount(for availableWidth: CGFloat, horizontalSizeClass: UserInterfaceSizeClass?) -> Int {
+    /// The columns a sitemap gets: as many as the width has room for, and no more than
+    /// `maximumColumns`, the user's "Maximum Columns in Sitemaps" setting.
+    static func columnCount(for availableWidth: CGFloat,
+                            horizontalSizeClass: UserInterfaceSizeClass?,
+                            maximumColumns: Int = maximumColumnCount) -> Int {
         let availableContentWidth = availableWidth - (gridHorizontalPadding * 2)
 
-        switch horizontalSizeClass {
+        let columnsThatFit = switch horizontalSizeClass {
         case .regular where availableContentWidth >= contentWidthNeeded(for: maximumColumnCount):
-            return maximumColumnCount
+            maximumColumnCount
         case .regular:
-            return 2
+            2
         default:
-            return 1
+            1
         }
+        return min(columnsThatFit, max(maximumColumns, 1))
     }
 
     static func columns(count: Int) -> [GridItem] {

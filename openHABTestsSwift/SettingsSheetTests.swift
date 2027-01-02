@@ -46,6 +46,14 @@ struct SettingsSheetTests {
         #expect(current != initial)
     }
 
+    @Test("Changing the maximum sitemap columns marks the snapshot dirty")
+    func changedMaximumSitemapColumnsMarksDirty() {
+        let initial = AppSettingsView.AppSettingsSnapshot()
+        var current = initial
+        current.maximumSitemapColumns = 1
+        #expect(current != initial)
+    }
+
     @Test("Reverting to initial snapshot clears dirty state")
     func revertRestoresCleanState() {
         let initial = AppSettingsView.AppSettingsSnapshot(

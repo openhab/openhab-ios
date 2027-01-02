@@ -192,7 +192,8 @@ extension SitemapPageView {
     private func pageContent(width: CGFloat) -> some View {
         let columnCount = SitemapPresentationPolicy.columnCount(
             for: width,
-            horizontalSizeClass: horizontalSizeClass
+            horizontalSizeClass: horizontalSizeClass,
+            maximumColumns: viewModel.maximumSitemapColumns
         )
 
         return Group {

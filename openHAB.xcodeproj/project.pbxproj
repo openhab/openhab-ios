@@ -235,6 +235,7 @@
 				OpenHABUITests.swift,
 				ScreenSaverUITests.swift,
 				ShortcutsScreenshotUITests.swift,
+				SitemapColumnsUITests.swift,
 				SnapshotHelper.swift,
 				ToastUITests.swift,
 				ToolbarMenuEntryUITests.swift,

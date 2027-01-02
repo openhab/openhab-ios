@@ -92,7 +92,11 @@ struct SitemapNavigationView: View {
         NavigationStack(path: $viewModel.navigationPath) {
             sitemapContent
                 .navigationDestination(for: LinkedPageNavigation.self) { nav in
-                    SitemapPageView(viewModel: SitemapPageViewModel(pageUrl: nav.pageLink, title: nav.pageTitle))
+                    SitemapPageView(viewModel: SitemapPageViewModel(
+                        pageUrl: nav.pageLink,
+                        title: nav.pageTitle,
+                        maximumSitemapColumns: viewModel.maximumSitemapColumns
+                    ))
                 }
         }
         .onChange(of: scenePhase) { _, newPhase in

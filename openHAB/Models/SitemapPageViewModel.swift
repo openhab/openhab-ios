@@ -30,6 +30,8 @@ class SitemapPageViewModel: ObservableObject {
     @Published var isUpdating = false
     @Published var openHABRootUrl: String?
     @Published var showSearchField = false
+    /// The "Maximum Columns in Sitemaps" app setting. Unlimited until the preferences have been read.
+    @Published private(set) var maximumSitemapColumns = ApplicationPreferences.sitemapColumnsLimit
     @Published var commandStates: [String: WidgetCommandLifecycleState] = [:]
     /// Active home's Real-time Sliders setting. Sliders read this while the thumb is moving.
     @Published private(set) var realTimeSliders = false
@@ -118,8 +120,14 @@ class SitemapPageViewModel: ObservableObject {
         startObservers()
     }
 
-    init(pageUrl: String, title: String, pageId: String = "") {
+    /// - Parameter maximumSitemapColumns: The setting as the page that links here knows it, so this
+    ///   page does not start with more columns than allowed while it reads the preferences itself.
+    init(pageUrl: String,
+         title: String,
+         pageId: String = "",
+         maximumSitemapColumns: Int = ApplicationPreferences.sitemapColumnsLimit) {
         isLinkedPage = true
+        self.maximumSitemapColumns = maximumSitemapColumns
 
         // Extract sitemap name and pageId from the REST URL (…/sitemaps/{name}/{pageId})
         if let url = URL(string: pageUrl) {
@@ -224,6 +232,7 @@ class SitemapPageViewModel: ObservableObject {
             for await appPrefs in await Preferences.shared.applicationPreferencesStream {
                 await MainActor.run { [weak self] in
                     self?.showSearchField = appPrefs.showSearchField
+                    self?.maximumSitemapColumns = appPrefs.maximumSitemapColumns
                 }
             }
         }
@@ -762,7 +771,6 @@ extension SitemapPageViewModel {
         }
     }
 
-    @MainActor
     private func updateUI(with page: OpenHABPage, origin: PageUpdateOrigin) async {
         let updateStartedAt = Date()
         logger.debug("Incoming sitemap update origin=\(origin.rawValue, privacy: .public), widgets=\(page.widgets.count)")
@@ -995,7 +1003,6 @@ extension SitemapPageViewModel {
         }
     }
 
-    @MainActor
     func configureSitemap(name: String, pageId: String?) {
         defaultSitemap = name
         defaultSitemapLabel = ""
