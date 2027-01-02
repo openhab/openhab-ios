@@ -455,9 +455,11 @@ struct CarPlaySitemapStructureTests {
 
         #expect(opened == ["car", "1_0"])
     }
+}
 
-    // MARK: - Connection changes
+// MARK: - Connection changes
 
+extension CarPlaySitemapStructureTests {
     func connection(_ url: String, home: UUID) -> ConnectionInfo {
         ConnectionInfo(
             configuration: ConnectionConfiguration(url: url, username: "", password: ""),
@@ -572,9 +574,11 @@ struct CarPlaySitemapStructureTests {
 
     @Test
     func templateIconsGetLightAndDarkVersions() throws {
-        let dot = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in
-            UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
-        }.withRenderingMode(.alwaysTemplate)
+        let dot = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8))
+            .image { _ in
+                UIRectFill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            }
+            .withRenderingMode(.alwaysTemplate)
         let asset = try #require(delegate.squared(dot, to: 8).imageAsset)
 
         let dark = try #require(asset.image(with: UITraitCollection(userInterfaceStyle: .dark)).centreBrightness)

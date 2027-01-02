@@ -282,9 +282,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         }
         startStreaming()
     }
+}
 
-    // MARK: - Streaming
+// MARK: - Streaming
 
+extension CarPlaySceneDelegate {
     func startStreaming() {
         streamTask?.cancel()
         streamTask = Task { [weak self] in
